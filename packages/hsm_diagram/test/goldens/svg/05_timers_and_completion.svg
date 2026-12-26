@@ -138,21 +138,20 @@
   </g>
   <g class="wires">
     <g class="hsm-wire" data-wire-id="w0" data-chain="chain_0">
-      <path d="M 80 106 C 92 106, 112 106.91, 112 117.4 C 112 117.6, 112 117.8, 112 118" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 80 106 C 92 106, 112 106.91, 112 117.4 C 112 117.6, 112 117.8, 112 118" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <polygon points="112,124.6 108.2,117.4 115.8,117.4" fill="#98c379"/>
+      <path d="M 76 140 C 86.4 140, 85.6 144, 96 144" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 76 140 C 86.4 140, 85.6 144, 96 144" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g class="hsm-wire" data-wire-id="w1" data-chain="chain_1">
-      <path d="M 368 210 C 391.12 210, 402 217.2, 402 234 C 402 256, 402 278, 402 300 C 402 313.92, 412.08 324, 426 324 C 585.33 324, 744.67 324, 904 324 C 953.92 324, 958.08 218, 1008 218" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 368 210 C 391.12 210, 402 217.2, 402 234 C 402 256, 402 278, 402 300 C 402 313.92, 412.08 324, 426 324 C 585.33 324, 744.67 324, 904 324 C 953.92 324, 958.08 218, 1008 218" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 368 210 C 371.33 210, 374.67 210, 378 210 C 391.26 210, 402 220.74, 402 234 C 402 256, 402 278, 402 300 C 402 313.26, 412.74 324, 426 324 C 585.33 324, 744.67 324, 904 324 C 953.92 324, 958.08 218, 1008 218" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 368 210 C 371.33 210, 374.67 210, 378 210 C 391.26 210, 402 220.74, 402 234 C 402 256, 402 278, 402 300 C 402 313.26, 412.74 324, 426 324 C 585.33 324, 744.67 324, 904 324 C 953.92 324, 958.08 218, 1008 218" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g class="hsm-wire" data-wire-id="w2" data-chain="chain_2">
       <path d="M 368 234 C 401.6 234, 414.4 176, 448 176" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M 368 234 C 401.6 234, 414.4 176, 448 176" fill="none" stroke="#d19a66" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g class="hsm-wire" data-wire-id="w3" data-chain="chain_3">
-      <path d="M 368 258 C 399.28 258, 414 264.35, 414 279.16 C 414 280.39, 414 281.61, 414 282.84 C 414 295.11, 422.89 304, 435.16 304 C 508.77 304, 582.39 304, 656 304 C 669.92 304, 680 293.92, 680 280 C 680 251.33, 680 222.67, 680 194 C 680 177.2, 703.04 170, 752 170" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 368 258 C 399.28 258, 414 264.35, 414 279.16 C 414 280.39, 414 281.61, 414 282.84 C 414 295.11, 422.89 304, 435.16 304 C 508.77 304, 582.39 304, 656 304 C 669.92 304, 680 293.92, 680 280 C 680 251.33, 680 222.67, 680 194 C 680 177.2, 703.04 170, 752 170" fill="none" stroke="#d19a66" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 368 258 C 376.28 258, 384.56 258, 392.84 258 C 404.53 258, 414 267.47, 414 279.16 C 414 280.39, 414 281.61, 414 282.84 C 414 294.53, 423.47 304, 435.16 304 C 508.77 304, 582.39 304, 656 304 C 669.26 304, 680 293.26, 680 280 C 680 251.33, 680 222.67, 680 194 C 680 180.74, 690.74 170, 704 170 C 720 170, 736 170, 752 170" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 368 258 C 376.28 258, 384.56 258, 392.84 258 C 404.53 258, 414 267.47, 414 279.16 C 414 280.39, 414 281.61, 414 282.84 C 414 294.53, 423.47 304, 435.16 304 C 508.77 304, 582.39 304, 656 304 C 669.26 304, 680 293.26, 680 280 C 680 251.33, 680 222.67, 680 194 C 680 180.74, 690.74 170, 704 170 C 720 170, 736 170, 752 170" fill="none" stroke="#d19a66" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g class="hsm-wire" data-wire-id="w4" data-chain="chain_4">
       <path d="M 640 210 C 687.04 210, 704.96 160, 752 160" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
@@ -172,8 +171,8 @@
     </g>
   </g>
   <g class="sockets">
-    <circle cx="80" cy="106" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
-    <circle cx="112" cy="128" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <circle cx="76" cy="140" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="96" cy="144" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
     <circle cx="368" cy="210" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
     <circle cx="368" cy="234" r="4.5" fill="#d19a66" stroke="#1b1d20" stroke-width="1.6"/>
     <circle cx="368" cy="258" r="4.5" fill="#d19a66" stroke="#1b1d20" stroke-width="1.6"/>

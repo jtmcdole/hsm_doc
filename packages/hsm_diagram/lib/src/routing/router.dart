@@ -213,11 +213,9 @@ final class WireRouter {
   /// Typography and spacing constants.
   final LayoutMetrics metrics;
 
-  static const _topCorridorPad = 36.0;
+  static const _topCorridorPad = 32.0;
   static const _bottomCorridorPad = 24.0;
-  static const _arrowLength = 7.2;
   static const _historyLeftEdgeInset = 9.5;
-  static const _crownPinPullback = 3.4;
 
   /// Creates a [WireRouter].
   const WireRouter({this.metrics = const LayoutMetrics()});
@@ -337,7 +335,8 @@ final class WireRouter {
           !req.isEntrySubStub &&
           !req.isDownwardLocal &&
           !req.isUpwardLocal;
-      final hasArrowhead = req.isCrownInitial || req.isUpwardLocal;
+      // Only upward .local interior ancestor rings retain a directional arrow.
+      final hasArrowhead = req.isUpwardLocal;
       drafts.add(
         _DraftWire(
           req: req,
@@ -354,11 +353,7 @@ final class WireRouter {
     return _attachInlineLabels(drafts, obstacles);
   }
 
-  double _tipPullbackFor(RouteRequest req) {
-    if (req.isCrownInitial) return _crownPinPullback;
-    if (req.isUpwardLocal) return 5.0;
-    return 0.0;
-  }
+  double _tipPullbackFor(RouteRequest req) => req.isUpwardLocal ? 5.0 : 0.0;
 
   (List<CubicSegment>, Vec2) _emitWireGeometry({
     required RouteRequest req,
@@ -432,21 +427,20 @@ final class WireRouter {
     return (segments, Vec2((srcX + dstX) / 2, corridorY));
   }
 
-  /// Emits a 2-segment `[*]` initial connector whose cubic leaves horizontally
-  /// from [from] (`c1 = (from.x + 12, from.y)`) and meets the flat back of the
-  /// downward arrowhead at an exact 90-degree vertical angle (`(0, 1)`).
+  /// Emits a gentle West-to-East horizontal-tangent S-curve connecting the
+  /// green `[*]` origin dot on the left of a card's title header into its West
+  /// header pin (arrowhead-free Blender flow).
   List<CubicSegment> _crownInitialSegments(Vec2 from, Vec2 to) {
-    final tipY = to.y - _crownPinPullback;
-    final base = Vec2(to.x, tipY - _arrowLength);
-    final drop = math.max(4.0, base.y - from.y);
-    final c2Offset = math.min(12.0, drop * 0.92);
-    final stem = CubicSegment(
-      p0: from,
-      c1: Vec2(from.x + 12.0, from.y),
-      c2: Vec2(base.x, base.y - c2Offset),
-      p3: base,
-    );
-    return [stem, CubicSegment.line(base, to)];
+    final dx = math.max(8.0, to.x - from.x);
+    final d = dx * 0.52;
+    return [
+      CubicSegment(
+        p0: from,
+        c1: Vec2(from.x + d, from.y),
+        c2: Vec2(to.x - d, to.y),
+        p3: to,
+      ),
+    ];
   }
 
   /// Emits a direct horizontal-tangent S-curve; West `[H]`/`[H*]` targets tuck
@@ -473,10 +467,8 @@ final class WireRouter {
     ];
   }
 
-  /// Routes a downward `local` wire strictly inside its owning container:
-  /// exits LEFT from the left-side `◎` socket with tangent `(-d, 0)` (`d >= 28`),
-  /// sweeps upward along the interior-left alley with `R >= 16px` bends, and
-  /// enters the child's West intake horizontally East.
+  /// Routes a downward `local` wire strictly inside its owning container using
+  /// symmetric C1 circular corner arcs (`R = 16–24px`) at both turns.
   List<CubicSegment> _buildDownwardLocalSegments(Vec2 from, Vec2 to) {
     final alleyX = math.max(
       14.0,
@@ -489,14 +481,16 @@ final class WireRouter {
     );
     final segments = <CubicSegment>[];
 
+    final pExitTurnStart = Vec2(alleyX + r, from.y);
+    if (from.x - pExitTurnStart.x > 0.5) {
+      segments.add(CubicSegment.line(from, pExitTurnStart));
+    }
     final pAlleyBottom = Vec2(alleyX, from.y - r);
-    final exitDx = math.max(metrics.minSocketTangent, from.x - alleyX);
     segments.add(
-      CubicSegment(
-        p0: from,
-        c1: Vec2(from.x - exitDx * 0.72, from.y),
-        c2: Vec2(alleyX, from.y - r * 0.25),
-        p3: pAlleyBottom,
+      _cornerBend(
+        start: pExitTurnStart,
+        corner: Vec2(alleyX, from.y),
+        end: pAlleyBottom,
       ),
     );
 
@@ -505,20 +499,22 @@ final class WireRouter {
       segments.add(CubicSegment.line(pAlleyBottom, pAlleyTop));
     }
 
-    final entryDx = math.max(metrics.minSocketTangent, to.x - alleyX);
+    final pEntryTurnEnd = Vec2(alleyX + r, to.y);
     segments.add(
-      CubicSegment(
-        p0: pAlleyTop,
-        c1: Vec2(alleyX, to.y + r * 0.25),
-        c2: Vec2(to.x - entryDx * 0.72, to.y),
-        p3: to,
+      _cornerBend(
+        start: pAlleyTop,
+        corner: Vec2(alleyX, to.y),
+        end: pEntryTurnEnd,
       ),
     );
+    if (to.x - pEntryTurnEnd.x > 0.5) {
+      segments.add(CubicSegment.line(pEntryTurnEnd, to));
+    }
     return segments;
   }
 
   /// Routes an upward `local` wire strictly inside the ancestor container into
-  /// the interior hollow-ring wall anchor.
+  /// the interior hollow-ring wall anchor using symmetric C1 circular bends.
   List<CubicSegment> _buildUpwardLocalSegments(
     Vec2 from,
     Vec2 to,
@@ -527,17 +523,19 @@ final class WireRouter {
     final alleyX = math.max(rightAlleyX, from.x + metrics.minSocketTangent);
     final dy = (from.y - to.y).abs();
     final dx = (alleyX - to.x).abs();
-    final r = _bendRadius(dy * 0.45, dx * 0.45);
+    final r = _bendRadius(dy * 0.45, math.min(alleyX - from.x, dx * 0.45));
     final segments = <CubicSegment>[];
 
+    final pExitTurnStart = Vec2(alleyX - r, from.y);
+    if (pExitTurnStart.x - from.x > 0.5) {
+      segments.add(CubicSegment.line(from, pExitTurnStart));
+    }
     final pExitEnd = Vec2(alleyX, from.y - r);
-    final exitDx = alleyX - from.x;
     segments.add(
-      CubicSegment(
-        p0: from,
-        c1: Vec2(from.x + exitDx * 0.68, from.y),
-        c2: Vec2(alleyX, from.y - r * 0.3),
-        p3: pExitEnd,
+      _cornerBend(
+        start: pExitTurnStart,
+        corner: Vec2(alleyX, from.y),
+        end: pExitEnd,
       ),
     );
 
@@ -1074,9 +1072,14 @@ final class WireRouter {
 
   double _gutterExtra(int gutterIndex, int rankCount, int trackCount) {
     if (trackCount <= 0) return 0;
+    if (gutterIndex == 0) {
+      // Keep outer-left loopback lanes strictly left of West-to-East [*] pins.
+      final needed = 48.0 + (trackCount - 1) * metrics.trackSpacing;
+      return math.max(0.0, needed - 20.0);
+    }
     final needed =
         metrics.minSocketTangent * 1.4 + (trackCount - 1) * metrics.trackSpacing;
-    final isOuter = gutterIndex == 0 || gutterIndex == rankCount;
+    final isOuter = gutterIndex == rankCount;
     final baseAvailable = isOuter ? 24.0 : metrics.rankGap - 24.0;
     return math.max(0.0, needed - baseAvailable);
   }
@@ -1152,14 +1155,16 @@ final class WireRouter {
     final ry1 = _bendRadius(dy1.abs() * 0.46, safeSrcX - from.x);
     final rCorner1 = _bendRadius(dy1.abs() * 0.46, horizSpan * 0.46);
 
+    final pCornerStart = Vec2(safeSrcX - ry1, from.y);
+    if (pCornerStart.x - from.x > 0.5) {
+      segments.add(CubicSegment.line(from, pCornerStart));
+    }
     final pAlleyStart = Vec2(safeSrcX, from.y + sy1 * ry1);
-    final exitDx = math.max(metrics.minSocketTangent, safeSrcX - from.x);
     segments.add(
-      CubicSegment(
-        p0: from,
-        c1: Vec2(from.x + exitDx * 0.68, from.y),
-        c2: Vec2(safeSrcX, from.y + sy1 * ry1 * 0.30),
-        p3: pAlleyStart,
+      _cornerBend(
+        start: pCornerStart,
+        corner: Vec2(safeSrcX, from.y),
+        end: pAlleyStart,
       ),
     );
 
@@ -1315,15 +1320,17 @@ final class WireRouter {
       segments.add(CubicSegment.line(pTurn2End, pEntryStart));
     }
 
-    final entryDx = math.max(metrics.minSocketTangent, endTarget.x - safeDstX);
+    final pEntryCornerEnd = Vec2(safeDstX + ry2, endTarget.y);
     segments.add(
-      CubicSegment(
-        p0: pEntryStart,
-        c1: Vec2(safeDstX, endTarget.y - sy2 * ry2 * 0.30),
-        c2: Vec2(endTarget.x - entryDx * 0.68, endTarget.y),
-        p3: endTarget,
+      _cornerBend(
+        start: pEntryStart,
+        corner: Vec2(safeDstX, endTarget.y),
+        end: pEntryCornerEnd,
       ),
     );
+    if (endTarget.x - pEntryCornerEnd.x > 0.5) {
+      segments.add(CubicSegment.line(pEntryCornerEnd, endTarget));
+    }
   }
 
   /// Connects each wire's `[guard] / action` pill inline so forward S-curves
@@ -1604,7 +1611,8 @@ final class WireRouter {
     required Vec2 corner,
     required Vec2 end,
   }) {
-    const kappa = 0.58;
+    // Exact cubic Bezier quarter-circle constant: 4/3 * (sqrt(2) - 1).
+    const kappa = 0.5523;
     return CubicSegment(
       p0: start,
       c1: start.lerp(corner, kappa),

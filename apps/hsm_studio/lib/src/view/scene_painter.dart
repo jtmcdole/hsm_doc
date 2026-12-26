@@ -366,15 +366,13 @@ final class ScenePainter extends CustomPainter {
   }
 
   void _paintStandardBorderPill(Canvas canvas, BorderPortPill pill) {
+    if (pill.isSplitRoot && pill.splitChamberRect != null) {
+      _paintSteppedSplitBorderPill(canvas, pill, pill.splitChamberRect!);
+      return;
+    }
     final r = _toRect(pill.rect);
     final color = _parseHex(pill.color);
-    final rrect = pill.isSplitRoot
-        ? RRect.fromRectAndCorners(
-            r,
-            topLeft: const Radius.circular(4),
-            bottomLeft: const Radius.circular(4),
-          )
-        : RRect.fromRectAndRadius(r, const Radius.circular(4));
+    final rrect = RRect.fromRectAndRadius(r, const Radius.circular(4));
     canvas.drawRRect(
       rrect,
       Paint()..color = _parseHex(ScenePalette.wirePillSurface),
@@ -410,6 +408,81 @@ final class ScenePainter extends CustomPainter {
       Offset(centerX, r.center.dy),
       style: portStyle,
     );
+  }
+
+  void _paintSteppedSplitBorderPill(
+    Canvas canvas,
+    BorderPortPill pill,
+    Rect2D chamber,
+  ) {
+    final neck = pill.rect;
+    final color = _parseHex(pill.color);
+    final path = _buildSteppedSplitPath(neck, chamber);
+    canvas.drawPath(
+      path,
+      Paint()..color = _parseHex(ScenePalette.wirePillSurface),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    canvas.drawLine(
+      Offset(neck.right, neck.top + 4),
+      Offset(neck.right, neck.bottom - 4),
+      Paint()
+        ..color = color.withValues(alpha: 0.35)
+        ..strokeWidth = 1,
+    );
+    final neckCenterX = neck.left + 8 + (neck.width - 12) / 2;
+    _drawCenteredText(
+      canvas,
+      pill.portName,
+      Offset(neckCenterX, neck.centerY),
+      style: TextStyle(
+        fontFamily: monoFontFamily,
+        color: color,
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  Path _buildSteppedSplitPath(Rect2D neck, Rect2D chamber) {
+    const r = 4.0;
+    final x0 = neck.left;
+    final x1 = neck.right;
+    final x2 = chamber.right;
+    final yTop = neck.top;
+    final yBot = neck.bottom;
+    final y0 = chamber.top;
+    final y1 = chamber.bottom;
+    final rs = math.max(
+      0.0,
+      math.min(r, math.min((yTop - y0) / 2, (y1 - yBot) / 2)),
+    );
+
+    return Path()
+      ..moveTo(x0 + r, yTop)
+      ..lineTo(x1 - rs, yTop)
+      ..quadraticBezierTo(x1, yTop, x1, yTop - rs)
+      ..lineTo(x1, y0 + rs)
+      ..quadraticBezierTo(x1, y0, x1 + rs, y0)
+      ..lineTo(x2 - r, y0)
+      ..quadraticBezierTo(x2, y0, x2, y0 + r)
+      ..lineTo(x2, y1 - r)
+      ..quadraticBezierTo(x2, y1, x2 - r, y1)
+      ..lineTo(x1 + rs, y1)
+      ..quadraticBezierTo(x1, y1, x1, y1 - rs)
+      ..lineTo(x1, yBot + rs)
+      ..quadraticBezierTo(x1, yBot, x1 - rs, yBot)
+      ..lineTo(x0 + r, yBot)
+      ..quadraticBezierTo(x0, yBot, x0, yBot - r)
+      ..lineTo(x0, yTop + r)
+      ..quadraticBezierTo(x0, yTop, x0 + r, yTop)
+      ..close();
   }
 
   void _paintSplitBorderPillLabel(
@@ -450,24 +523,6 @@ final class ScenePainter extends CustomPainter {
   void _paintEntrySubRows(Canvas canvas, CardBox card) {
     for (final sub in card.entrySubRows) {
       final r = _toRect(sub.rect);
-      final pill = RRect.fromRectAndCorners(
-        r,
-        topLeft: Radius.circular(sub.isFirst ? 3 : 0),
-        topRight: Radius.circular(sub.isFirst ? 4 : 0),
-        bottomRight: Radius.circular(sub.isLast ? 4 : 0),
-        bottomLeft: Radius.circular(sub.isLast ? 3 : 0),
-      );
-      canvas.drawRRect(
-        pill,
-        Paint()..color = _parseHex(ScenePalette.outgoingPillSurface),
-      );
-      canvas.drawRRect(
-        pill,
-        Paint()
-          ..color = _parseHex(sub.color).withValues(alpha: 0.52)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1,
-      );
       final textHex = sub.text == '[else]'
           ? ScenePalette.mutedText
           : (sub.text.startsWith('[')
@@ -476,7 +531,7 @@ final class ScenePainter extends CustomPainter {
       _drawCenteredText(
         canvas,
         sub.text,
-        Offset(r.center.dx - 2, r.center.dy),
+        Offset(r.center.dx - 3, r.center.dy),
         style: TextStyle(
           fontFamily: monoFontFamily,
           color: _parseHex(textHex),
@@ -893,9 +948,6 @@ final class ScenePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
-    final capPaint = Paint()..color = accent;
-    canvas.drawCircle(Offset(r.left, r.center.dy), 2.2, capPaint);
-    canvas.drawCircle(Offset(r.right, r.center.dy), 2.2, capPaint);
     _drawCenteredText(
       canvas,
       label.text,

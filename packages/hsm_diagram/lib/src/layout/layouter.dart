@@ -859,7 +859,7 @@ final class SceneLayouter {
         SocketPort(
           id: SocketIds.initialPin(cardId),
           ownerCardId: cardId,
-          center: const Vec2(16, 0),
+          center: Vec2(0, metrics.headerHeight / 2),
           shape: .initialCrownPin,
           color: ScenePalette.wireInitial,
           side: .west,
@@ -995,7 +995,9 @@ final class SceneLayouter {
     required List<double> gutterExtras,
   }) {
     final centers = <double>[];
-    final leftAlleyOffset = 28.0 + gutterExtras.first / 2;
+    // Keep outer left-alley loopback lanes strictly left of West-to-East [*]
+    // initial indicators (origin.x - 20, radius 5 -> clear at x <= startX - 32).
+    final leftAlleyOffset = 40.0 + gutterExtras.first / 2;
     centers.add(math.max(16.0, startX - leftAlleyOffset));
 
     var cursorX = metrics.snap16(startX);
@@ -1125,8 +1127,8 @@ final class SceneLayouter {
     final origin = childOrigins[initialId];
     if (origin == null) return;
     final markerPos = Vec2(
-      math.max(12.0, origin.x - 16),
-      math.max(8.0, origin.y - 22),
+      math.max(8.0, origin.x - 20),
+      origin.y + metrics.headerHeight / 2 - 4,
     );
     final socket = SocketPort(
       id: SocketIds.initial(containerId),
@@ -1431,8 +1433,14 @@ final class SceneLayouter {
       blockTop = math.max(minY - rowH / 2, contentHeight - 12 - totalH);
     }
 
-    // Keep West port pill 1 unit tall anchored at border diamond, with stacked
-    // branch cells attached flush against its right edge (zero gap).
+    var maxSubW = 58.0;
+    for (final sub in subs) {
+      final w = metrics.estimateTextWidth(sub.text, fontSize: 10.2) + 22;
+      if (w > maxSubW) maxSubW = w;
+    }
+
+    // Keep West port neck 1 unit tall anchored at border diamond, merged with
+    // the expanded right-hand choice chamber into one single stepped contour.
     final pillW = metrics.measureBorderPillWidth(entry.port, null);
     final pillH = metrics.borderPillHeight;
     final portY = blockTop + totalH / 2;
@@ -1442,6 +1450,12 @@ final class SceneLayouter {
       width: pillW,
       height: pillH,
     );
+    final chamberRect = Rect2D(
+      left: pillRect.right,
+      top: blockTop,
+      width: maxSubW,
+      height: totalH,
+    );
     borderPills.add(
       BorderPortPill(
         portName: entry.port,
@@ -1450,6 +1464,7 @@ final class SceneLayouter {
         socketId: entry.socketId,
         rect: pillRect,
         isSplitRoot: true,
+        splitChamberRect: chamberRect,
       ),
     );
     final diamond = SocketPort(
@@ -1463,12 +1478,6 @@ final class SceneLayouter {
     ownSockets.add(diamond);
     positions[diamond.id] = diamond.center;
     positions[entry.pillOutId] = Vec2(pillRect.right, portY);
-
-    var maxSubW = 58.0;
-    for (final sub in subs) {
-      final w = metrics.estimateTextWidth(sub.text, fontSize: 10.2) + 22;
-      if (w > maxSubW) maxSubW = w;
-    }
 
     final subLeft = pillRect.right;
     for (var i = 0; i < subs.length; i++) {

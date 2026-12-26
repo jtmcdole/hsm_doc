@@ -208,8 +208,13 @@ final class BorderPortPill {
   /// flush to the right edge of a left-border `[H]` / `[H*]` socket.
   final bool isHistoryDetail;
 
-  /// Bounds of the attached pill in scene coordinates.
+  /// Bounds of the attached pill (or left neck when [isSplitRoot] is true) in
+  /// scene coordinates.
   final Rect2D rect;
+
+  /// Bounds of the expanded right-hand choice chamber when [isSplitRoot] is
+  /// true, merged with [rect] into one continuous stepped outer contour.
+  final Rect2D? splitChamberRect;
 
   /// Creates a [BorderPortPill].
   const BorderPortPill({
@@ -222,6 +227,7 @@ final class BorderPortPill {
     this.flushToBarrier = false,
     this.isSplitRoot = false,
     this.isHistoryDetail = false,
+    this.splitChamberRect,
   });
 
   /// Returns this pill shifted by ([dx], [dy]).
@@ -235,6 +241,7 @@ final class BorderPortPill {
     flushToBarrier: flushToBarrier,
     isSplitRoot: isSplitRoot,
     isHistoryDetail: isHistoryDetail,
+    splitChamberRect: splitChamberRect?.translate(dx, dy),
   );
 }
 

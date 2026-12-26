@@ -188,33 +188,27 @@ void main() {
         expect(maxY, greaterThan(session.rect.bottom));
         expect(maxY, lessThan(pipeline.rect.bottom - 40));
 
-        // Only [*] crowns and upward .local interior anchors carry arrowheads.
+        // Only upward .local interior ancestor rings retain an arrowhead.
         for (final w in scene.wires) {
-          final expectsArrow =
-              w.toSocketId.startsWith('initPin:') ||
-              w.toSocketId.startsWith('inLocal:');
-          expect(w.hasArrowhead, expectsArrow);
+          expect(w.hasArrowhead, w.toSocketId.startsWith('inLocal:'));
         }
 
-        // Initial crown arrows arrive strictly vertically (0, 1).
-        final crownWires = [
+        // Initial [*] indicators flow West-to-East into card header West pins
+        // with horizontal arrival tangents and zero arrowheads.
+        final initWires = [
           for (final w in scene.wires)
             if (w.toSocketId.startsWith('initPin:')) w,
         ];
-        expect(crownWires, isNotEmpty);
-        for (final w in crownWires) {
-          final arrow = buildTrimmedWireArrow(
-            w.segments,
-            tipPullback: w.tipPullback,
-          );
-          final dx = arrow.tip.x - (arrow.wingLeft.x + arrow.wingRight.x) / 2;
-          final dy = arrow.tip.y - (arrow.wingLeft.y + arrow.wingRight.y) / 2;
-          expect(dx.abs(), lessThan(0.05));
-          expect(dy, greaterThan(6.5));
+        expect(initWires, isNotEmpty);
+        for (final w in initWires) {
+          expect(w.hasArrowhead, isFalse);
+          final tEnd = w.segments.last.tangentAt(1.0);
+          expect(tEnd.x, greaterThan(5.0));
+          expect(tEnd.y.abs(), lessThan(0.05));
         }
 
-        // Multi-branch EntryPoint on session keeps [hasWarmCache] first and
-        // [else] strictly last, attached flush to the 1-unit cold pill.
+        // Multi-branch EntryPoint on session merges the 1-unit cold neck and
+        // expanded choice chamber into one stepped contour, keeping [else] last.
         final sessionCard = byId['session']!;
         expect(
           [for (final s in sessionCard.entrySubRows) s.text],
@@ -224,8 +218,9 @@ void main() {
           (p) => p.portName == 'cold',
         );
         expect(coldPill.isSplitRoot, isTrue);
+        expect(coldPill.splitChamberRect, isNotNull);
         expect(
-          sessionCard.entrySubRows.first.rect.left,
+          coldPill.splitChamberRect!.left,
           closeTo(coldPill.rect.right, 0.01),
         );
 

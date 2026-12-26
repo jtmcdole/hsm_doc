@@ -350,27 +350,17 @@ final class SvgEncoder {
 
   void _writeStandardBorderPill(StringBuffer buf, BorderPortPill pill) {
     final r = pill.rect;
-    if (pill.isSplitRoot) {
-      final d = _customRoundedRectPath(
-        r.left,
-        r.top,
-        r.width,
-        r.height,
-        tl: 4,
-        bl: 4,
-      );
-      buf.writeln(
-        '      <path d="$d" fill="${ScenePalette.wirePillSurface}" '
-        'stroke="${pill.color}" stroke-opacity="0.55" stroke-width="1"/>',
-      );
-    } else {
-      buf.writeln(
-        '      <rect x="${_fmt(r.left)}" y="${_fmt(r.top)}" '
-        'width="${_fmt(r.width)}" height="${_fmt(r.height)}" rx="4" '
-        'fill="${ScenePalette.wirePillSurface}" stroke="${pill.color}" '
-        'stroke-opacity="0.55" stroke-width="1"/>',
-      );
+    if (pill.isSplitRoot && pill.splitChamberRect != null) {
+      _writeSteppedSplitBorderPill(buf, pill, pill.splitChamberRect!);
+      return;
     }
+
+    buf.writeln(
+      '      <rect x="${_fmt(r.left)}" y="${_fmt(r.top)}" '
+      'width="${_fmt(r.width)}" height="${_fmt(r.height)}" rx="4" '
+      'fill="${ScenePalette.wirePillSurface}" stroke="${pill.color}" '
+      'stroke-opacity="0.55" stroke-width="1"/>',
+    );
 
     final detail = pill.detailText;
     if (pill.side == .west && detail != null && detail.isNotEmpty) {
@@ -384,6 +374,34 @@ final class SvgEncoder {
               : r.left + 4 + (r.width - 12) / 2);
     buf.writeln(
       '      <text x="${_fmt(centerX)}" y="${_fmt(r.centerY)}" '
+      'text-anchor="middle" font-family="$_monoFont" font-size="10.2" '
+      'font-weight="600" fill="${pill.color}" dominant-baseline="central">'
+      '${_esc(pill.portName)}</text>',
+    );
+  }
+
+  /// Renders a multi-branch `EntryPoint` (`cold` / `warm`) as one single
+  /// stepped closed `<path>` contour with a subtle vertical `|` divider tick
+  /// and no double inner borders.
+  void _writeSteppedSplitBorderPill(
+    StringBuffer buf,
+    BorderPortPill pill,
+    Rect2D chamber,
+  ) {
+    final neck = pill.rect;
+    final d = _steppedSplitContourPath(neck, chamber);
+    buf.writeln(
+      '      <path d="$d" fill="${ScenePalette.wirePillSurface}" '
+      'stroke="${pill.color}" stroke-opacity="0.55" stroke-width="1"/>',
+    );
+    buf.writeln(
+      '      <line x1="${_fmt(neck.right)}" y1="${_fmt(neck.top + 4)}" '
+      'x2="${_fmt(neck.right)}" y2="${_fmt(neck.bottom - 4)}" '
+      'stroke="${pill.color}" stroke-opacity="0.35" stroke-width="1"/>',
+    );
+    final neckCenterX = neck.left + 8 + (neck.width - 12) / 2;
+    buf.writeln(
+      '      <text x="${_fmt(neckCenterX)}" y="${_fmt(neck.centerY)}" '
       'text-anchor="middle" font-family="$_monoFont" font-size="10.2" '
       'font-weight="600" fill="${pill.color}" dominant-baseline="central">'
       '${_esc(pill.portName)}</text>',
@@ -421,27 +439,13 @@ final class SvgEncoder {
   void _writeEntrySubRows(StringBuffer buf, CardBox card) {
     for (final sub in card.entrySubRows) {
       final r = sub.rect;
-      final d = _customRoundedRectPath(
-        r.left,
-        r.top,
-        r.width,
-        r.height,
-        tl: sub.isFirst ? 3 : 0,
-        tr: sub.isFirst ? 4 : 0,
-        br: sub.isLast ? 4 : 0,
-        bl: sub.isLast ? 3 : 0,
-      );
-      buf.writeln(
-        '      <path d="$d" fill="${ScenePalette.outgoingPillSurface}" '
-        'stroke="${sub.color}" stroke-opacity="0.52" stroke-width="1"/>',
-      );
       final textColor = sub.text == '[else]'
           ? ScenePalette.mutedText
           : (sub.text.startsWith('[')
                 ? ScenePalette.guardText
                 : ScenePalette.titleText);
       buf.writeln(
-        '      <text x="${_fmt(r.centerX - 2)}" y="${_fmt(r.centerY)}" '
+        '      <text x="${_fmt(r.centerX - 3)}" y="${_fmt(r.centerY)}" '
         'text-anchor="middle" font-family="$_monoFont" font-size="10.1" '
         'fill="$textColor" dominant-baseline="central">'
         '${_esc(sub.text)}</text>',
@@ -683,14 +687,6 @@ final class SvgEncoder {
       'stroke="${label.color}" stroke-opacity="0.55" stroke-width="1"/>',
     );
     buf.writeln(
-      '      <circle cx="${_fmt(r.left)}" cy="${_fmt(r.centerY)}" r="2.2" '
-      'fill="${label.color}"/>',
-    );
-    buf.writeln(
-      '      <circle cx="${_fmt(r.right)}" cy="${_fmt(r.centerY)}" r="2.2" '
-      'fill="${label.color}"/>',
-    );
-    buf.writeln(
       '      <text x="${_fmt(label.center.x)}" y="${_fmt(label.center.y)}" '
       'text-anchor="middle" font-family="$_monoFont" font-size="10.2" '
       'fill="${ScenePalette.titleText}" dominant-baseline="central">'
@@ -923,6 +919,39 @@ final class SvgEncoder {
       buf.write(_cubicPathData(run));
     }
     return '$buf';
+  }
+
+  String _steppedSplitContourPath(Rect2D neck, Rect2D chamber) {
+    const r = 4.0;
+    final x0 = neck.left;
+    final x1 = neck.right;
+    final x2 = chamber.right;
+    final yTop = neck.top;
+    final yBot = neck.bottom;
+    final y0 = chamber.top;
+    final y1 = chamber.bottom;
+    final rs = math.max(
+      0.0,
+      math.min(r, math.min((yTop - y0) / 2, (y1 - yBot) / 2)),
+    );
+
+    return 'M ${_fmt(x0 + r)} ${_fmt(yTop)} '
+        'H ${_fmt(x1 - rs)} '
+        'Q ${_fmt(x1)} ${_fmt(yTop)} ${_fmt(x1)} ${_fmt(yTop - rs)} '
+        'V ${_fmt(y0 + rs)} '
+        'Q ${_fmt(x1)} ${_fmt(y0)} ${_fmt(x1 + rs)} ${_fmt(y0)} '
+        'H ${_fmt(x2 - r)} '
+        'Q ${_fmt(x2)} ${_fmt(y0)} ${_fmt(x2)} ${_fmt(y0 + r)} '
+        'V ${_fmt(y1 - r)} '
+        'Q ${_fmt(x2)} ${_fmt(y1)} ${_fmt(x2 - r)} ${_fmt(y1)} '
+        'H ${_fmt(x1 + rs)} '
+        'Q ${_fmt(x1)} ${_fmt(y1)} ${_fmt(x1)} ${_fmt(y1 - rs)} '
+        'V ${_fmt(yBot + rs)} '
+        'Q ${_fmt(x1)} ${_fmt(yBot)} ${_fmt(x1 - rs)} ${_fmt(yBot)} '
+        'H ${_fmt(x0 + r)} '
+        'Q ${_fmt(x0)} ${_fmt(yBot)} ${_fmt(x0)} ${_fmt(yBot - r)} '
+        'V ${_fmt(yTop + r)} '
+        'Q ${_fmt(x0)} ${_fmt(yTop)} ${_fmt(x0 + r)} ${_fmt(yTop)} Z';
   }
 
   String _customRoundedRectPath(
