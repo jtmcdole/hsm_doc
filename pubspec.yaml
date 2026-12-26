@@ -1,0 +1,10 @@
+name: hsm_doc_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+workspace:
+  - packages/hsm_diagram
+  - packages/hsm_blueprint_export
+  - apps/hsm_studio

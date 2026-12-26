@@ -1,0 +1,16 @@
+name: hsm_blueprint_export
+description: Pure Dart bridge converting hierarchical_state_machine blueprints to hsm_diagram documents and YAML.
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  hierarchical_state_machine: ^4.0.0
+  hsm_diagram: ^0.1.0
+
+dev_dependencies:
+  coverage: ^1.15.0
+  lints: ^6.0.0
+  test: ^1.25.8

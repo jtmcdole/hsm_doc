@@ -1,0 +1,10 @@
+.dart_tool/
+.packages
+build/
+pubspec.lock
+coverage/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+apps/hsm_studio/build/

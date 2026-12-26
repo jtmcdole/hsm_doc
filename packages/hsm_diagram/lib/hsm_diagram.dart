@@ -1,0 +1,43 @@
+/// Pure-Dart statechart YAML AST, Blender-style layout engine, S-curve
+/// corridor router, and standalone SVG encoder.
+library;
+
+export 'src/layout/graph.dart' show DiagramGraph, GraphEdge, HandlerSpec;
+export 'src/layout/layouter.dart' show SceneLayouter;
+export 'src/layout/metrics.dart' show LayoutMetrics;
+export 'src/layout/ranker.dart' show RankEdge, RankLayout, computeRankLayout;
+export 'src/model/document.dart'
+    show
+        AfterSpec,
+        BorderSpec,
+        EdgeKind,
+        HistoryDefaultSpec,
+        HistoryKind,
+        HsmDocument,
+        NodeKind,
+        StateNode,
+        TransitionSpec;
+export 'src/model/parser.dart' show HsmParseException, parseHsmYaml;
+export 'src/model/validator.dart'
+    show Diagnostic, DiagnosticSeverity, HsmValidator;
+export 'src/routing/router.dart'
+    show CorridorPlan, RouteObstacle, RouteRequest, WireRouter;
+export 'src/routing/tracks.dart'
+    show TrackAssignment, TrackInterval, assignTracks;
+export 'src/scene/geometry.dart' show CubicSegment, Rect2D, Vec2;
+export 'src/scene/palette.dart' show ScenePalette;
+export 'src/scene/scene.dart'
+    show
+        CardBox,
+        HandlerRow,
+        LifecycleKind,
+        LifecycleRow,
+        PositionedScene,
+        RegionBand,
+        SceneCanvas,
+        SocketPort,
+        SocketShape,
+        SocketSide,
+        WireLabel,
+        WireNoodle;
+export 'src/svg/svg_encoder.dart' show SvgEncoder;
