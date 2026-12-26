@@ -26,7 +26,10 @@ final class ScenePalette {
   static const handlerSurface = '#24272c';
 
   /// Left-aligned internal handler inset badge fill.
-  static const internalRowSurface = '#1c1f24';
+  static const internalRowSurface = '#252b33';
+
+  /// Left accent bar color for internal transition rows.
+  static const internalAccentBar = '#56d4c0';
 
   /// Right-aligned outgoing handler pill fill.
   static const outgoingPillSurface = '#2c3038';

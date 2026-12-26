@@ -7,17 +7,19 @@ enum SocketShape {
   /// Filled circular dot (`●`) for external transitions and single card inputs.
   dot,
 
-  /// Hollow circular ring (`◎`) inset 2px inside the border for local handlers.
+  /// Hollow circular ring (`◎`) for local transitions and interior anchors.
   hollowRing,
 
-  /// Tall vertical pill bar (`█`) for synchronized multi-region exit barriers.
+  /// Tall vertical pill bar (`█`) attached to the left of a synchronized
+  /// multi-region `ExitPoint` pill.
   barrierPillBar,
 
   /// Short vertical Join-Bundle fan-in pill bar on a card's West intake rail
   /// when multiple transitions enter the same state.
   intakePillBar,
 
-  /// Rotated diamond (`◈`) for `EntryPoint` and single-region `ExitPoint` ports.
+  /// Rotated diamond (`◈`) anchored directly on an `EntryPoint` or `ExitPoint`
+  /// pill border edge.
   diamond,
 
   /// Initial pseudostate start marker (`[*]`).
@@ -26,10 +28,10 @@ enum SocketShape {
   /// Dedicated micro-pin on the top-left header crown receiving `[*]`.
   initialCrownPin,
 
-  /// Shallow history marker or West target socket (`[H]`).
+  /// Shallow history socket box (`[H]`) anchored on the left border.
   historyShallow,
 
-  /// Deep history marker or West target socket (`[H*]`).
+  /// Deep history socket box (`[H*]`) anchored on the left border.
   historyDeep,
 }
 
@@ -45,7 +47,7 @@ enum WireStrokeStyle {
   historyDotted,
 }
 
-/// Which vertical border edge a [SocketPort] sits on.
+/// Which vertical border edge a [SocketPort] or [BorderPortPill] sits on.
 enum SocketSide {
   /// Left (incoming) border edge.
   west,
@@ -74,7 +76,7 @@ final class LifecycleRow {
   /// Semantic lifecycle category.
   final LifecycleKind kind;
 
-  /// Short monospace prefix label (for example, `entry`, `do`, `exit`, `defer`).
+  /// Short monospace prefix label (`entry`, `do`, `exit`, `defer`).
   final String prefix;
 
   /// Action or deferred-events text.
@@ -102,7 +104,7 @@ final class LifecycleRow {
 
 /// A single positioned event, timer, completion, or branch row inside a card.
 final class HandlerRow {
-  /// Trigger label (event name, `AFTER 30s`, `completion`, or `else`).
+  /// Trigger label (event name, duration like `30s`, `completion`, or `else`).
   final String trigger;
 
   /// Optional guard expression without outer brackets.
@@ -114,10 +116,26 @@ final class HandlerRow {
   /// Whether this row executes internally without an outgoing socket.
   final bool isInternal;
 
+  /// Whether this row is a downward `local` transition targeting a descendant
+  /// (rendered left-aligned with a left-edge hollow ring `◎`).
+  final bool isDownwardLocal;
+
+  /// Horizontal inset from [rect.left] where a downward-local `◎` socket and
+  /// pill start (clears any left-wall `EntryPoint` pills when present).
+  final double downwardLocalX;
+
+  /// Horizontal inset from [rect.left] where a shrink-fit internal transition
+  /// pill starts (indented past any downward-local interior lane).
+  final double internalLeftX;
+
+  /// Whether this row is a relative time-triggered (`after`) timer row
+  /// rendered with an inline stopwatch vector icon.
+  final bool isAfter;
+
   /// Local vs. external transition kind for outgoing rows.
   final EdgeKind edgeKind;
 
-  /// Optional outgoing [SocketPort.id] attached to the right edge of this row.
+  /// Optional outgoing [SocketPort.id] attached to this row.
   final String? socketId;
 
   /// Accent color matching the attached socket and outgoing wire.
@@ -133,6 +151,10 @@ final class HandlerRow {
     this.guard,
     this.action,
     this.isInternal = false,
+    this.isDownwardLocal = false,
+    this.downwardLocalX = 44,
+    this.internalLeftX = 10,
+    this.isAfter = false,
     this.edgeKind = .local,
     this.socketId,
     this.color = ScenePalette.wireStandard,
@@ -145,28 +167,99 @@ final class HandlerRow {
     guard: guard,
     action: action,
     isInternal: isInternal,
+    isDownwardLocal: isDownwardLocal,
+    downwardLocalX: downwardLocalX,
+    internalLeftX: internalLeftX,
+    isAfter: isAfter,
     edgeKind: edgeKind,
     socketId: socketId,
     color: color,
   );
 }
 
-/// A compact Rank `-1` branch sub-row pill rendered inside a composite
-/// container's left `EntryPoint` alley.
+/// An attached border port pill docked flush against a container's interior
+/// West (`EntryPoint`) or East (`ExitPoint`) wall directly on its diamond `◈`.
+final class BorderPortPill {
+  /// Port name displayed on the pill (for example, `warm`, `cold`, `success`).
+  final String portName;
+
+  /// Optional inline detail text separated by a subtle divider (such as
+  /// `/ warmResume` or `⇥ default`).
+  final String? detailText;
+
+  /// Accent color shared with the border diamond and chain wires.
+  final String color;
+
+  /// Which container border wall this pill docks onto.
+  final SocketSide side;
+
+  /// Associated border diamond or barrier bar socket ID (`ep:...` or `xp:...`).
+  final String socketId;
+
+  /// Whether this East pill docks flush against a border-mounted synchronizing
+  /// barrier bar rather than straddling an East diamond.
+  final bool flushToBarrier;
+
+  /// Whether this 1-unit West `EntryPoint` pill attaches flush to a right-hand
+  /// stack of split branch cells.
+  final bool isSplitRoot;
+
+  /// Whether this pill is an interior history-default action badge docked
+  /// flush to the right edge of a left-border `[H]` / `[H*]` socket.
+  final bool isHistoryDetail;
+
+  /// Bounds of the attached pill in scene coordinates.
+  final Rect2D rect;
+
+  /// Creates a [BorderPortPill].
+  const BorderPortPill({
+    required this.portName,
+    required this.color,
+    required this.side,
+    required this.socketId,
+    required this.rect,
+    this.detailText,
+    this.flushToBarrier = false,
+    this.isSplitRoot = false,
+    this.isHistoryDetail = false,
+  });
+
+  /// Returns this pill shifted by ([dx], [dy]).
+  BorderPortPill translate(double dx, double dy) => BorderPortPill(
+    portName: portName,
+    detailText: detailText,
+    color: color,
+    side: side,
+    socketId: socketId,
+    rect: rect.translate(dx, dy),
+    flushToBarrier: flushToBarrier,
+    isSplitRoot: isSplitRoot,
+    isHistoryDetail: isHistoryDetail,
+  );
+}
+
+/// A compact branch cell attached flush to the right edge of a 1-unit West
+/// multi-branch `EntryPoint` pill (ordered in YAML order with `[else]` last).
 final class EntrySubRow {
   /// Owning `EntryPoint` port name.
   final String portName;
 
-  /// Display text (such as `[hasWarmCache]`, `[else]`, or `/ warmResume`).
+  /// Display text (such as `[hasWarmCache]` or `[else]`).
   final String text;
 
   /// Accent color matching the border chain.
   final String color;
 
-  /// Right-edge output socket ID of this sub-row pill.
+  /// Right-edge output socket ID of this branch cell.
   final String socketId;
 
-  /// Bounds of the sub-row pill in scene coordinates.
+  /// Whether this cell is the top cell of its branch stack.
+  final bool isFirst;
+
+  /// Whether this cell is the bottom cell of its branch stack.
+  final bool isLast;
+
+  /// Bounds of the branch cell in scene coordinates.
   final Rect2D rect;
 
   /// Creates an [EntrySubRow].
@@ -176,6 +269,8 @@ final class EntrySubRow {
     required this.color,
     required this.socketId,
     required this.rect,
+    this.isFirst = true,
+    this.isLast = true,
   });
 
   /// Returns this sub-row shifted by ([dx], [dy]).
@@ -185,6 +280,8 @@ final class EntrySubRow {
     color: color,
     socketId: socketId,
     rect: rect.translate(dx, dy),
+    isFirst: isFirst,
+    isLast: isLast,
   );
 }
 
@@ -222,7 +319,7 @@ final class RegionBand {
   );
 }
 
-/// Canvas metadata and background grid configuration for a [PositionedScene].
+/// Canvas metadata and 16px/80px background grid configuration.
 final class SceneCanvas {
   /// Total canvas width in logical pixels.
   final double width;
@@ -230,10 +327,10 @@ final class SceneCanvas {
   /// Total canvas height in logical pixels.
   final double height;
 
-  /// Minor grid spacing in pixels (default `20`).
+  /// Minor grid spacing in pixels (default `16`).
   final double minorGridSpacing;
 
-  /// Major grid spacing in pixels (default `100`).
+  /// Major grid spacing in pixels (default `80`).
   final double majorGridSpacing;
 
   /// Canvas background hex color (default Blender `#1b1d20`).
@@ -243,8 +340,8 @@ final class SceneCanvas {
   const SceneCanvas({
     required this.width,
     required this.height,
-    this.minorGridSpacing = 20,
-    this.majorGridSpacing = 100,
+    this.minorGridSpacing = 16,
+    this.majorGridSpacing = 80,
     this.backgroundColor = ScenePalette.canvasBackground,
   });
 }
@@ -254,13 +351,13 @@ final class CardBox {
   /// Unique state identifier.
   final String id;
 
-  /// Outer card bounds in scene coordinates.
+  /// Outer card bounds in scene coordinates (snapped to the 8px/16px grid).
   final Rect2D rect;
 
   /// Corner radius in logical pixels (default `8`).
   final double borderRadius;
 
-  /// Height of the colored header bar in pixels (default `30`).
+  /// Height of the colored header bar in pixels (default `32`).
   final double headerHeight;
 
   /// Header fill hex color.
@@ -290,9 +387,6 @@ final class CardBox {
   /// Number of hidden direct child states or regions when [collapsed] is true.
   final int childCount;
 
-  /// Optional history badges displayed on the header right (`H`, `H*`).
-  final List<String> historyBadges;
-
   /// Bounds of the `#212327` lifecycle inset strip, or `null` if absent.
   final Rect2D? lifecycleRect;
 
@@ -302,10 +396,16 @@ final class CardBox {
   /// Bounds of the bottom handler strip, or `null` if absent.
   final Rect2D? handlerRect;
 
-  /// Positioned event, timer, completion, and internal handler rows.
+  /// Positioned event, timer, completion, and internal handler rows in YAML
+  /// declaration order.
   final List<HandlerRow> handlerRows;
 
-  /// Compact left-wall sub-row pills for multi-branch or guarded `EntryPoint`s.
+  /// Attached `EntryPoint` and `ExitPoint` border pills docked flush to the
+  /// container's interior walls.
+  final List<BorderPortPill> borderPills;
+
+  /// Compact left-wall branch sub-row pills docked beside multi-branch
+  /// `EntryPoint` pills.
   final List<EntrySubRow> entrySubRows;
 
   /// Absolute Y coordinates of horizontal dashed dividers separating parallel
@@ -324,17 +424,17 @@ final class CardBox {
     required this.title,
     required this.kind,
     this.borderRadius = 8,
-    this.headerHeight = 30,
+    this.headerHeight = 32,
     this.borderColor = ScenePalette.cardBorder,
     this.depth = 0,
     this.isLeaf = true,
     this.collapsed = false,
     this.childCount = 0,
-    this.historyBadges = const [],
     this.lifecycleRect,
     this.lifecycleRows = const [],
     this.handlerRect,
     this.handlerRows = const [],
+    this.borderPills = const [],
     this.entrySubRows = const [],
     this.dashedDividers = const [],
     this.regionBands = const [],
@@ -355,7 +455,6 @@ final class CardBox {
     isLeaf: isLeaf,
     collapsed: collapsed,
     childCount: childCount,
-    historyBadges: historyBadges,
     lifecycleRect: lifecycleRect?.translate(dx, dy),
     lifecycleRows: [
       for (final row in lifecycleRows) row.translate(dx, dy),
@@ -363,6 +462,9 @@ final class CardBox {
     handlerRect: handlerRect?.translate(dx, dy),
     handlerRows: [
       for (final row in handlerRows) row.translate(dx, dy),
+    ],
+    borderPills: [
+      for (final pill in borderPills) pill.translate(dx, dy),
     ],
     entrySubRows: [
       for (final sub in entrySubRows) sub.translate(dx, dy),
@@ -395,12 +497,8 @@ final class SocketPort {
   /// Accent fill or stroke color hex string.
   final String color;
 
-  /// Optional inline label shown adjacent to the socket (such as port name).
+  /// Optional inline label shown on a collapsed card's border socket.
   final String? label;
-
-  /// Optional explicit label top-left override in scene coordinates (used when
-  /// placing an `EntryPoint` header above Rank `-1` branch sub-rows).
-  final Vec2? labelPos;
 
   /// Whether the socket sits on the West (left) or East (right) border.
   final SocketSide side;
@@ -415,7 +513,6 @@ final class SocketPort {
     required this.side,
     this.barHeight,
     this.label,
-    this.labelPos,
   });
 
   /// Returns this socket shifted by ([dx], [dy]).
@@ -427,7 +524,6 @@ final class SocketPort {
     barHeight: barHeight,
     color: color,
     label: label,
-    labelPos: labelPos != null ? Vec2(labelPos!.x + dx, labelPos!.y + dy) : null,
     side: side,
   );
 }
@@ -500,12 +596,25 @@ final class WireNoodle {
   /// transitions.
   final WireStrokeStyle strokeStyle;
 
+  /// Whether this wire terminates with a filled directional arrowhead.
+  final bool hasArrowhead;
+
+  /// Pullback distance from the final endpoint to the arrowhead tip so the tip
+  /// touches the socket or pill edge cleanly.
+  final double tipPullback;
+
   /// Optional pill label positioned along this wire.
   final WireLabel? label;
 
   /// Ordered cubic Bezier segments forming a continuous path from source to
-  /// target.
+  /// target (used for analytical hover hit-testing and geometric checks).
   final List<CubicSegment> segments;
+
+  final List<List<CubicSegment>>? _strokeRuns;
+
+  /// Stroke subpaths rendered by SVG and Flutter; splits cleanly at inline
+  /// [label] left/right pill boundaries so no stroke runs inside the pill.
+  List<List<CubicSegment>> get strokeRuns => _strokeRuns ?? [segments];
 
   /// Creates a [WireNoodle].
   const WireNoodle({
@@ -515,10 +624,13 @@ final class WireNoodle {
     required this.toSocketId,
     required this.color,
     required this.segments,
+    List<List<CubicSegment>>? strokeRuns,
     this.strokeWidth = 2.0,
     this.strokeStyle = .solid,
+    this.hasArrowhead = false,
+    this.tipPullback = 0.0,
     this.label,
-  });
+  }) : _strokeRuns = strokeRuns;
 
   /// Whether this wire renders with a non-solid dash pattern.
   bool get isDashed => strokeStyle != .solid;
@@ -542,8 +654,16 @@ final class WireNoodle {
     color: color,
     strokeWidth: strokeWidth,
     strokeStyle: strokeStyle,
+    hasArrowhead: hasArrowhead,
+    tipPullback: tipPullback,
     label: label?.translate(dx, dy),
     segments: [for (final seg in segments) seg.translate(dx, dy)],
+    strokeRuns: _strokeRuns == null
+        ? null
+        : [
+            for (final run in _strokeRuns)
+              [for (final seg in run) seg.translate(dx, dy)],
+          ],
   );
 }
 

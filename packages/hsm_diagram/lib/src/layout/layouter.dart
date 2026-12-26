@@ -9,12 +9,14 @@ import 'graph.dart';
 import 'metrics.dart';
 import 'ranker.dart';
 
-/// Computes a complete [PositionedScene] from an [HsmDocument].
+/// Computes a complete 8px/16px grid-aligned [PositionedScene] from an
+/// [HsmDocument].
 final class SceneLayouter {
   /// Typography and spacing constants.
   final LayoutMetrics metrics;
 
-  /// Wire router used for S-curves and 1D-tracked corridor detours.
+  /// Wire router used for S-curves, interior local lanes, and 1D-tracked
+  /// corridor detours.
   final WireRouter router;
 
   /// Creates a [SceneLayouter].
@@ -37,8 +39,8 @@ final class SceneLayouter {
       return PositionedScene(
         title: document.machine,
         canvas: SceneCanvas(
-          width: metrics.canvasMargin * 2 + 240,
-          height: metrics.canvasMargin * 2 + 120,
+          width: metrics.snap16Up(metrics.canvasMargin * 2 + 240),
+          height: metrics.snap16Up(metrics.canvasMargin * 2 + 120),
         ),
         cards: const [],
         sockets: const [],
@@ -51,13 +53,11 @@ final class SceneLayouter {
       containerId: rootContainerId,
       childIds: rootIds,
       initialId: document.initial,
-      shallowHistoryTarget: null,
-      deepHistoryTarget: null,
       entryPorts: const {},
       exitPorts: const {},
     );
 
-    final titleBand = document.machine != null ? 36.0 : 0.0;
+    final titleBand = document.machine != null ? 32.0 : 0.0;
     final offsetX = metrics.canvasMargin;
     final offsetY = metrics.canvasMargin + titleBand;
 
@@ -71,10 +71,9 @@ final class SceneLayouter {
       for (final wire in inner.wires) wire.translate(offsetX, offsetY),
     ];
 
-    final canvasWidth = _snapUp(inner.width + metrics.canvasMargin * 2, 20);
-    final canvasHeight = _snapUp(
+    final canvasWidth = metrics.snap16Up(inner.width + metrics.canvasMargin * 2);
+    final canvasHeight = metrics.snap16Up(
       inner.height + metrics.canvasMargin * 2 + titleBand,
-      20,
     );
 
     return PositionedScene(
@@ -109,14 +108,13 @@ final class SceneLayouter {
   }) {
     final depth = graph.depthById[id] ?? 0;
     final title = node.label ?? id;
-    final historyBadges = graph.historyBadgesByState[id] ?? const [];
     final handlers = graph.handlersByState[id] ?? const [];
     final lifecycleSpecs = _buildLifecycleSpecs(node);
 
     final headerWidth = _measureHeaderWidth(
       title,
-      historyBadges: historyBadges,
-      hasChevron: isCollapsed,
+      kind: node.effectiveType,
+      isCollapsed: isCollapsed,
       collapsedCount: isCollapsed ? node.childMap.length : 0,
     );
     final lifecycleWidth = _measureLifecycleWidth(lifecycleSpecs);
@@ -127,9 +125,11 @@ final class SceneLayouter {
       _collapsedPortBandHeight(node),
       lifecycleSpecs.isEmpty && handlers.isEmpty ? intakeNeed : 0.0,
     );
-    final width = math.max(
-      metrics.minLeafWidth,
-      math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+    final width = metrics.snap16Up(
+      math.max(
+        metrics.minLeafWidth,
+        math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+      ),
     );
 
     final sections = _placeCardSections(
@@ -145,6 +145,7 @@ final class SceneLayouter {
       graph: graph,
       cardId: id,
       cardHeight: sections.totalHeight,
+      historyTopY: sections.middleTop + 16,
     );
     final sockets = <SocketPort>[
       ...westSockets,
@@ -175,7 +176,6 @@ final class SceneLayouter {
       isLeaf: !isCollapsed,
       collapsed: isCollapsed,
       childCount: isCollapsed ? node.childMap.length : 0,
-      historyBadges: historyBadges,
       lifecycleRect: sections.lifecycleRect,
       lifecycleRows: sections.lifecycleRows,
       handlerRect: sections.handlerRect,
@@ -200,32 +200,51 @@ final class SceneLayouter {
   ) {
     final depth = graph.depthById[id] ?? 0;
     final title = node.label ?? id;
-    final historyBadges = graph.historyBadgesByState[id] ?? const [];
     final handlers = graph.handlersByState[id] ?? const [];
     final lifecycleSpecs = _buildLifecycleSpecs(node);
+
+    // Pre-measure top/bottom sections so downward-local wires know exact handler
+    // row coordinates inside the composite container.
+    final preLifecycleH = _lifecycleSectionHeight(lifecycleSpecs);
+    final preMiddleTop = metrics.headerHeight + preLifecycleH;
+    final preHandlerRowYs = _handlerRowOffsetsRelativeToStrip(handlers);
+    final entrySubSpecs = graph.entrySubRowsByOwner[id] ?? const [];
+    final entryReach = _computeEntryAlleyReach(
+      graph,
+      id,
+      node.entryPoints,
+      entrySubSpecs,
+    );
+    final downwardLocalX = entryReach > 0
+        ? metrics.snap8Up(entryReach + 40)
+        : 44.0;
 
     final inner = _layoutGroup(
       graph: graph,
       containerId: id,
       childIds: childIds,
       initialId: node.initial,
-      shallowHistoryTarget: node.shallowHistoryDefault?.to,
-      deepHistoryTarget: node.deepHistoryDefault?.to,
       entryPorts: node.entryPoints,
       exitPorts: node.exitPoints,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: {
+        for (final MapEntry(:key, :value) in preHandlerRowYs.entries)
+          SocketIds.output(id, key): value,
+      },
     );
 
-    final headerWidth = _measureHeaderWidth(
-      title,
-      historyBadges: historyBadges,
-      hasChevron: true,
-    );
+    final headerWidth = _measureHeaderWidth(title, kind: node.effectiveType);
     final lifecycleWidth = _measureLifecycleWidth(lifecycleSpecs);
-    final handlerWidth = _measureHandlersWidth(handlers);
+    final handlerWidth = _measureHandlersWidth(
+      handlers,
+      downwardLocalX: downwardLocalX,
+    );
 
-    final width = math.max(
-      inner.width,
-      math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+    final width = metrics.snap16Up(
+      math.max(
+        inner.width,
+        math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+      ),
     );
     final rightDelta = width - inner.width;
     final sections = _placeCardSections(
@@ -235,9 +254,12 @@ final class SceneLayouter {
       handlers: handlers,
       middleHeight: inner.height,
       minBodyHeight: _westIntakeMinBodyHeight(graph, id),
+      downwardLocalX: downwardLocalX,
     );
 
     final middleTop = sections.middleTop;
+    assert((middleTop - preMiddleTop).abs() < 0.01);
+
     final innerCards = [
       for (final card in inner.cards) card.translate(0, middleTop),
     ];
@@ -248,6 +270,10 @@ final class SceneLayouter {
     final innerWires = [
       for (final wire in inner.wires)
         _shiftContainerWire(wire, id, rightDelta, middleTop),
+    ];
+    final borderPills = [
+      for (final pill in inner.borderPills)
+        _shiftContainerPill(pill, rightDelta, middleTop),
     ];
     final entrySubRows = [
       for (final sub in inner.entrySubRows) sub.translate(0, middleTop),
@@ -269,11 +295,11 @@ final class SceneLayouter {
       depth: depth,
       isLeaf: false,
       childCount: childIds.length,
-      historyBadges: historyBadges,
       lifecycleRect: sections.lifecycleRect,
       lifecycleRows: sections.lifecycleRows,
       handlerRect: sections.handlerRect,
       handlerRows: sections.handlerRows,
+      borderPills: borderPills,
       entrySubRows: entrySubRows,
     );
 
@@ -281,6 +307,8 @@ final class SceneLayouter {
       graph: graph,
       cardId: id,
       cardHeight: sections.totalHeight,
+      historyTopY: middleTop + 18,
+      skipHistorySockets: true,
     );
 
     return _SubLayout(
@@ -301,7 +329,6 @@ final class SceneLayouter {
   ) {
     final depth = graph.depthById[id] ?? 0;
     final title = node.label ?? id;
-    final historyBadges = graph.historyBadgesByState[id] ?? const [];
     final handlers = graph.handlersByState[id] ?? const [];
     final lifecycleSpecs = _buildLifecycleSpecs(node);
 
@@ -309,7 +336,7 @@ final class SceneLayouter {
         ? _parallelEntryAlleyWidth(graph, id, node.entryPoints)
         : metrics.regionPadH;
     final rightPortPad = node.exitPoints.isNotEmpty
-        ? metrics.exitPortMargin + 18
+        ? _parallelExitAlleyWidth(node.exitPoints)
         : metrics.regionPadH;
 
     final regionLayouts = _layoutAllRegions(graph, regionIds);
@@ -318,17 +345,15 @@ final class SceneLayouter {
       if (sub.width > maxRegionWidth) maxRegionWidth = sub.width;
     }
 
-    final headerWidth = _measureHeaderWidth(
-      title,
-      historyBadges: historyBadges,
-      hasChevron: true,
-    );
+    final headerWidth = _measureHeaderWidth(title, kind: .parallel);
     final lifecycleWidth = _measureLifecycleWidth(lifecycleSpecs);
     final handlerWidth = _measureHandlersWidth(handlers);
 
-    final innerWidth = math.max(
-      maxRegionWidth + leftPortPad + rightPortPad,
-      math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+    final innerWidth = metrics.snap16Up(
+      math.max(
+        maxRegionWidth + leftPortPad + rightPortPad,
+        math.max(headerWidth, math.max(lifecycleWidth, handlerWidth)),
+      ),
     );
 
     final stacked = _stackParallelRegions(
@@ -344,7 +369,7 @@ final class SceneLayouter {
     final socketPos = <String, Vec2>{
       for (final s in stacked.sockets) s.id: s.center,
     };
-    final borderSockets = _placeParallelBorderSockets(
+    final borderResult = _placeParallelBorderPorts(
       graph: graph,
       parallelId: id,
       node: node,
@@ -353,18 +378,17 @@ final class SceneLayouter {
       edges: parallelEdges,
       socketPos: socketPos,
     );
-    for (final s in borderSockets) {
-      socketPos[s.id] = s.center;
-    }
+    socketPos.addAll(borderResult.positions);
 
     final routedCrossWires = _routeParallelWires(
       edges: parallelEdges,
       socketPos: socketPos,
-      borderSockets: borderSockets,
-      allSockets: [...stacked.sockets, ...borderSockets],
+      allSockets: [...stacked.sockets, ...borderResult.sockets],
+      barrierLeftXByExitIn: borderResult.barrierLeftXByExitIn,
+      barrierRangeByExitIn: borderResult.barrierRangeByExitIn,
       obstacles: stacked.obstacles,
-      leftGutterX: leftPortPad * 0.55,
-      rightGutterX: innerWidth - rightPortPad * 0.55,
+      leftGutterX: leftPortPad * 0.65,
+      rightGutterX: innerWidth - rightPortPad * 0.65,
       contentHeight: stacked.totalHeight,
     );
 
@@ -382,6 +406,7 @@ final class SceneLayouter {
       graph: graph,
       cardId: id,
       cardHeight: sections.totalHeight,
+      historyTopY: middleTop + 18,
     );
 
     final card = CardBox(
@@ -405,11 +430,13 @@ final class SceneLayouter {
       depth: depth,
       isLeaf: false,
       childCount: regionIds.length,
-      historyBadges: historyBadges,
       lifecycleRect: sections.lifecycleRect,
       lifecycleRows: sections.lifecycleRows,
       handlerRect: sections.handlerRect,
       handlerRows: sections.handlerRows,
+      borderPills: [
+        for (final pill in borderResult.pills) pill.translate(0, middleTop),
+      ],
       dashedDividers: [for (final y in stacked.dividers) y + middleTop],
       regionBands: [for (final b in stacked.bands) b.translate(0, middleTop)],
     );
@@ -425,7 +452,7 @@ final class SceneLayouter {
       sockets: [
         ...westSockets,
         ...sections.handlerSockets,
-        for (final s in [...stacked.sockets, ...borderSockets])
+        for (final s in [...stacked.sockets, ...borderResult.sockets])
           s.translate(0, middleTop),
       ],
       wires: [
@@ -440,10 +467,10 @@ final class SceneLayouter {
     required String containerId,
     required List<String> childIds,
     required String? initialId,
-    required String? shallowHistoryTarget,
-    required String? deepHistoryTarget,
     required Map<String, BorderSpec> entryPorts,
     required Map<String, BorderSpec> exitPorts,
+    double downwardLocalX = 44.0,
+    Map<String, double> downwardLocalStartYBySocket = const {},
     double? padHOverride,
     double? padVOverride,
   }) {
@@ -466,7 +493,6 @@ final class SceneLayouter {
           : null,
       entryPortOrder: entryPortOrder,
     );
-
     final ranked = _refineColumnsBySocketBarycenter(
       graph: graph,
       containerId: containerId,
@@ -476,36 +502,45 @@ final class SceneLayouter {
     );
 
     final entrySubSpecs = graph.entrySubRowsByOwner[containerId] ?? const [];
-    final hasStartMarker =
-        initialId != null ||
-        shallowHistoryTarget != null ||
-        deepHistoryTarget != null;
+    final hasStartMarker = initialId != null;
+    final hasLeftHistory =
+        graph.shallowHistoryStates.contains(containerId) ||
+        graph.deepHistoryStates.contains(containerId);
+    final hasDownwardLocal = graph.downwardLocalContainers.contains(containerId);
     final leftPad = _computeLeftPadding(
-      entryPortCount: entryPorts.length,
+      graph: graph,
+      containerId: containerId,
+      entryPorts: entryPorts,
       entrySubSpecs: entrySubSpecs,
       hasStartMarker: hasStartMarker,
+      hasLeftHistory: hasLeftHistory,
+      hasDownwardLocal: hasDownwardLocal,
       padHOverride: padHOverride,
     );
     final rightPad = _computeRightPadding(
-      hasExitPorts: exitPorts.isNotEmpty,
+      exitPorts: exitPorts,
+      hasUpwardLocal: graph.upwardLocalAncestors.contains(containerId),
       padHOverride: padHOverride,
     );
-    final basePadV = math.max(
-      padVOverride ?? metrics.containerPadV,
-      hasStartMarker ? 30.0 : 24.0,
+    final basePadV = metrics.snap8Up(
+      math.max(padVOverride ?? metrics.containerPadV, hasStartMarker ? 32.0 : 24.0),
     );
 
     final colWidths = [
-      for (final col in ranked.columns) _maxColumnWidth(col, childLayouts),
+      for (final col in ranked.columns)
+        metrics.snap16Up(_maxColumnWidth(col, childLayouts)),
     ];
     final colHeights = [
       for (final col in ranked.columns) _columnHeight(col, childLayouts),
     ];
-    final entryAlleyHeight = _entryAlleyRequiredHeight(
+    final alleyMinH = _entryAlleyRequiredHeight(
       entryPorts,
       entrySubSpecs,
+      hasLeftHistory: hasLeftHistory,
     );
-    final maxColHeight = math.max(_maxDouble(colHeights), entryAlleyHeight);
+    final maxColHeight = metrics.snap8Up(
+      math.max(_maxDouble(colHeights), alleyMinH),
+    );
 
     final labelGutterExtras = _computeLabelGutterExtras(
       graph: graph,
@@ -529,12 +564,15 @@ final class SceneLayouter {
       startX: leftPad,
       gutterExtras: labelGutterExtras,
     );
-    final baseWidth = _totalColumnsWidth(
-      colWidths: colWidths,
-      leftPad: leftPad,
-      rightPad: rightPad,
-      gutterExtras: labelGutterExtras,
+    final baseWidth = metrics.snap16Up(
+      _totalColumnsWidth(
+        colWidths: colWidths,
+        leftPad: leftPad,
+        rightPad: rightPad,
+        gutterExtras: labelGutterExtras,
+      ),
     );
+    final baseHeight = metrics.snap8Up(basePadV * 2 + maxColHeight);
 
     final baseSockets = _collectGroupSockets(
       graph: graph,
@@ -542,14 +580,14 @@ final class SceneLayouter {
       childLayouts: childLayouts,
       childOrigins: baseOrigins,
       containerWidth: baseWidth,
-      contentHeight: basePadV * 2 + maxColHeight,
+      contentHeight: baseHeight,
       initialId: initialId,
-      shallowHistoryTarget: shallowHistoryTarget,
-      deepHistoryTarget: deepHistoryTarget,
       entryPorts: entryPorts,
       exitPorts: exitPorts,
       entrySubSpecs: entrySubSpecs,
       scopeEdges: scopeEdges,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: downwardLocalStartYBySocket,
     );
 
     final baseRequests = _buildRouteRequests(
@@ -584,10 +622,10 @@ final class SceneLayouter {
 
     final combinedGutterExtras = [
       for (var i = 0; i <= ranked.columns.length; i++)
-        math.max(labelGutterExtras[i], plan.gutterExtras[i]),
+        metrics.snap16Up(math.max(labelGutterExtras[i], plan.gutterExtras[i])),
     ];
-    final finalStartY = basePadV + plan.topExtra;
-    final finalStartX = leftPad + combinedGutterExtras.first;
+    final finalStartY = metrics.snap8Up(basePadV + plan.topExtra);
+    final finalStartX = metrics.snap16Up(leftPad + combinedGutterExtras.first);
     final finalOrigins = _placeColumns(
       columns: ranked.columns,
       childLayouts: childLayouts,
@@ -603,14 +641,17 @@ final class SceneLayouter {
       startX: finalStartX,
       gutterExtras: combinedGutterExtras,
     );
-    final finalWidth = _totalColumnsWidth(
-      colWidths: colWidths,
-      leftPad: leftPad,
-      rightPad: rightPad,
-      gutterExtras: combinedGutterExtras,
+    final finalWidth = metrics.snap16Up(
+      _totalColumnsWidth(
+        colWidths: colWidths,
+        leftPad: leftPad,
+        rightPad: rightPad,
+        gutterExtras: combinedGutterExtras,
+      ),
     );
-    final finalHeight =
-        basePadV * 2 + maxColHeight + plan.topExtra + plan.bottomExtra;
+    final finalHeight = metrics.snap8Up(
+      basePadV * 2 + maxColHeight + plan.topExtra + plan.bottomExtra,
+    );
 
     final finalSockets = _collectGroupSockets(
       graph: graph,
@@ -620,12 +661,12 @@ final class SceneLayouter {
       containerWidth: finalWidth,
       contentHeight: finalHeight,
       initialId: initialId,
-      shallowHistoryTarget: shallowHistoryTarget,
-      deepHistoryTarget: deepHistoryTarget,
       entryPorts: entryPorts,
       exitPorts: exitPorts,
       entrySubSpecs: entrySubSpecs,
       scopeEdges: scopeEdges,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: downwardLocalStartYBySocket,
     );
 
     final finalRequests = _buildRouteRequests(
@@ -636,12 +677,23 @@ final class SceneLayouter {
       socketPos: finalSockets.positions,
       rankCount: ranked.columns.length,
     );
-
     final allGroupSocketsById = _indexGroupSockets(
       childLayouts,
       finalOrigins,
       finalSockets.ownSockets,
     );
+    final finalObstacles = [
+      for (final childId in childIds)
+        RouteObstacle(
+          cardId: childId,
+          rect: Rect2D(
+            left: finalOrigins[childId]!.x,
+            top: finalOrigins[childId]!.y,
+            width: childLayouts[childId]!.width,
+            height: childLayouts[childId]!.height,
+          ),
+        ),
+    ];
 
     final routedWires = router.emit(
       plan: plan,
@@ -650,6 +702,7 @@ final class SceneLayouter {
       contentTop: finalStartY,
       contentBottom: finalStartY + maxColHeight,
       socketsById: allGroupSocketsById,
+      obstacles: finalObstacles,
     );
 
     return _assembleGroupSubLayout(
@@ -657,6 +710,7 @@ final class SceneLayouter {
       childLayouts: childLayouts,
       childOrigins: finalOrigins,
       ownSockets: finalSockets.ownSockets,
+      borderPills: finalSockets.borderPills,
       entrySubRows: finalSockets.entrySubRows,
       routedWires: routedWires,
       width: finalWidth,
@@ -664,10 +718,6 @@ final class SceneLayouter {
     );
   }
 
-  /// Refines vertical ordering in columns `1..R-1` using actual predecessor
-  /// East socket Y coordinates from the adjacent column `c - 1` so peer edges
-  /// (such as `pipeline::exit(abort) -> error` and `pipeline::exit(success) ->
-  /// deployed`) align cleanly without crossing.
   RankLayout _refineColumnsBySocketBarycenter({
     required DiagramGraph graph,
     required String containerId,
@@ -794,10 +844,14 @@ final class SceneLayouter {
     return byId;
   }
 
+  /// Builds West-edge sockets for [cardId], omitting any West blue intake dot
+  /// when `incomingCount == 0` (Item 3).
   List<SocketPort> _buildWestCardSockets({
     required DiagramGraph graph,
     required String cardId,
     required double cardHeight,
+    required double historyTopY,
+    bool skipHistorySockets = false,
   }) {
     final sockets = <SocketPort>[];
     if (graph.initialCrownTargets.contains(cardId)) {
@@ -813,36 +867,38 @@ final class SceneLayouter {
       );
     }
 
-    final hasShallow = graph.shallowHistoryTargets.contains(cardId);
-    final hasDeep = graph.deepHistoryTargets.contains(cardId);
-    var histY = metrics.headerHeight + 14.0;
-    if (hasShallow) {
-      sockets.add(
-        SocketPort(
-          id: SocketIds.inputHistoryShallow(cardId),
-          ownerCardId: cardId,
-          center: Vec2(0, histY),
-          shape: .historyShallow,
-          color: ScenePalette.historyAccent,
-          side: .west,
-        ),
-      );
-      histY += 22.0;
-    }
-    if (hasDeep) {
-      sockets.add(
-        SocketPort(
-          id: SocketIds.inputHistoryDeep(cardId),
-          ownerCardId: cardId,
-          center: Vec2(0, histY),
-          shape: .historyDeep,
-          color: ScenePalette.historyAccent,
-          side: .west,
-        ),
-      );
+    if (!skipHistorySockets) {
+      var histY = historyTopY;
+      if (graph.shallowHistoryStates.contains(cardId)) {
+        sockets.add(
+          SocketPort(
+            id: SocketIds.inputHistoryShallow(cardId),
+            ownerCardId: cardId,
+            center: Vec2(0, histY),
+            shape: .historyShallow,
+            color: ScenePalette.historyAccent,
+            side: .west,
+          ),
+        );
+        histY += 24;
+      }
+      if (graph.deepHistoryStates.contains(cardId)) {
+        sockets.add(
+          SocketPort(
+            id: SocketIds.inputHistoryDeep(cardId),
+            ownerCardId: cardId,
+            center: Vec2(0, histY),
+            shape: .historyDeep,
+            color: ScenePalette.historyAccent,
+            side: .west,
+          ),
+        );
+      }
     }
 
     final intakeCount = graph.westIntakeCounts[SocketIds.input(cardId)] ?? 0;
+    if (intakeCount <= 0) return sockets;
+
     final intakeCenterY = _westIntakeCenterY(graph, cardId, cardHeight);
     if (intakeCount > 1) {
       final barH = math.max(14.0, intakeCount * 9.0);
@@ -875,10 +931,13 @@ final class SceneLayouter {
   double _westIntakeMinBodyHeight(DiagramGraph graph, String cardId) {
     final intakeCount = graph.westIntakeCounts[SocketIds.input(cardId)] ?? 0;
     final histRows =
-        (graph.shallowHistoryTargets.contains(cardId) ? 1 : 0) +
-        (graph.deepHistoryTargets.contains(cardId) ? 1 : 0);
-    final barNeed = intakeCount > 1 ? math.max(14.0, intakeCount * 9.0) + 18 : 26.0;
-    return math.max(metrics.minLeafBodyHeight, histRows * 24.0 + barNeed);
+        (graph.shallowHistoryStates.contains(cardId) ? 1 : 0) +
+        (graph.deepHistoryStates.contains(cardId) ? 1 : 0);
+    final barNeed =
+        intakeCount > 1 ? math.max(14.0, intakeCount * 9.0) + 18 : 24.0;
+    return metrics.snap8Up(
+      math.max(metrics.minLeafBodyHeight, histRows * 24.0 + barNeed),
+    );
   }
 
   double _westIntakeCenterY(
@@ -887,14 +946,14 @@ final class SceneLayouter {
     double cardHeight,
   ) {
     final histRows =
-        (graph.shallowHistoryTargets.contains(cardId) ? 1 : 0) +
-        (graph.deepHistoryTargets.contains(cardId) ? 1 : 0);
+        (graph.shallowHistoryStates.contains(cardId) ? 1 : 0) +
+        (graph.deepHistoryStates.contains(cardId) ? 1 : 0);
     final intakeCount = graph.westIntakeCounts[SocketIds.input(cardId)] ?? 0;
     final barHalf = intakeCount > 1 ? math.max(7.0, intakeCount * 4.5) : 6.0;
     final desired =
         metrics.headerHeight +
         metrics.westIntakeOffset +
-        histRows * 22.0 +
+        histRows * 24.0 +
         (intakeCount > 1 ? barHalf - 4 : 0);
     return desired.clamp(
       metrics.headerHeight + barHalf + 4,
@@ -913,17 +972,17 @@ final class SceneLayouter {
     required List<double> gutterExtras,
   }) {
     final origins = <String, Vec2>{};
-    var cursorX = startX;
+    var cursorX = metrics.snap16(startX);
     for (var c = 0; c < columns.length; c++) {
-      if (c > 0) cursorX += metrics.rankGap + gutterExtras[c];
+      if (c > 0) cursorX = metrics.snap16(cursorX + metrics.rankGap + gutterExtras[c]);
       final col = columns[c];
       final colW = colWidths[c];
-      var cursorY = startY + (maxColHeight - colHeights[c]) / 2;
+      var cursorY = metrics.snap16(startY + (maxColHeight - colHeights[c]) / 2);
       for (final id in col) {
         final sub = childLayouts[id]!;
-        final centeredX = cursorX + (colW - sub.width) / 2;
+        final centeredX = metrics.snap16(cursorX + (colW - sub.width) / 2);
         origins[id] = Vec2(centeredX, cursorY);
-        cursorY += sub.height + metrics.rowGap;
+        cursorY = metrics.snap8Up(cursorY + sub.height + metrics.rowGap);
       }
       cursorX += colW;
     }
@@ -936,18 +995,18 @@ final class SceneLayouter {
     required List<double> gutterExtras,
   }) {
     final centers = <double>[];
-    final leftAlleyOffset = 18.0 + gutterExtras.first / 2;
-    centers.add(math.max(12.0, startX - leftAlleyOffset));
+    final leftAlleyOffset = 28.0 + gutterExtras.first / 2;
+    centers.add(math.max(16.0, startX - leftAlleyOffset));
 
-    var cursorX = startX;
+    var cursorX = metrics.snap16(startX);
     for (var c = 0; c < colWidths.length; c++) {
       cursorX += colWidths[c];
       if (c < colWidths.length - 1) {
         final gap = metrics.rankGap + gutterExtras[c + 1];
         centers.add(cursorX + gap / 2);
-        cursorX += gap;
+        cursorX = metrics.snap16(cursorX + gap);
       } else {
-        final rightAlleyOffset = 18.0 + gutterExtras.last / 2;
+        final rightAlleyOffset = 28.0 + gutterExtras.last / 2;
         centers.add(cursorX + rightAlleyOffset);
       }
     }
@@ -978,12 +1037,12 @@ final class SceneLayouter {
     required double containerWidth,
     required double contentHeight,
     required String? initialId,
-    required String? shallowHistoryTarget,
-    required String? deepHistoryTarget,
     required Map<String, BorderSpec> entryPorts,
     required Map<String, BorderSpec> exitPorts,
     required List<EntryBranchSpec> entrySubSpecs,
     required List<GraphEdge> scopeEdges,
+    required double downwardLocalX,
+    required Map<String, double> downwardLocalStartYBySocket,
   }) {
     final positions = <String, Vec2>{};
     for (final MapEntry(key: childId, value: sub) in childLayouts.entries) {
@@ -992,8 +1051,13 @@ final class SceneLayouter {
         positions[socket.id] = socket.center + origin;
       }
     }
+    for (final MapEntry(key: sid, value: relY)
+        in downwardLocalStartYBySocket.entries) {
+      positions[sid] = Vec2(downwardLocalX, contentHeight + relY);
+    }
 
     final ownSockets = <SocketPort>[];
+    final borderPills = <BorderPortPill>[];
     final placedSubRows = <EntrySubRow>[];
 
     _addCrownInitialMarker(
@@ -1003,47 +1067,48 @@ final class SceneLayouter {
       positions: positions,
       ownSockets: ownSockets,
     );
-    _addHistoryMarker(
-      socketId: SocketIds.shallowHistory(containerId),
-      ownerCardId: containerId,
-      targetId: shallowHistoryTarget,
-      shape: .historyShallow,
-      verticalOffset: -22,
+    _addUpwardLocalAnchor(
+      graph: graph,
+      containerId: containerId,
       positions: positions,
       ownSockets: ownSockets,
     );
-    _addHistoryMarker(
-      socketId: SocketIds.deepHistory(containerId),
-      ownerCardId: containerId,
-      targetId: deepHistoryTarget,
-      shape: .historyDeep,
-      verticalOffset: deepHistoryTarget == shallowHistoryTarget ? 22 : -22,
+    final historyBottomY = _addCompositeHistorySockets(
+      graph: graph,
+      containerId: containerId,
+      scopeEdges: scopeEdges,
       positions: positions,
       ownSockets: ownSockets,
+      borderPills: borderPills,
     );
 
     _placeCompositeEntryAlley(
+      graph: graph,
       containerId: containerId,
       entryPorts: entryPorts,
       entrySubSpecs: entrySubSpecs,
+      minStartY: historyBottomY,
       contentHeight: contentHeight,
       scopeEdges: scopeEdges,
       positions: positions,
       ownSockets: ownSockets,
+      borderPills: borderPills,
       placedSubRows: placedSubRows,
     );
-    _placeBarycenterExitPorts(
+    _placeCompositeExitPorts(
       containerId: containerId,
       ports: exitPorts,
-      borderX: containerWidth,
+      containerWidth: containerWidth,
       contentHeight: contentHeight,
       scopeEdges: scopeEdges,
       positions: positions,
       ownSockets: ownSockets,
+      borderPills: borderPills,
     );
 
     return _GroupSockets(
       ownSockets: ownSockets,
+      borderPills: borderPills,
       entrySubRows: placedSubRows,
       positions: positions,
     );
@@ -1061,7 +1126,7 @@ final class SceneLayouter {
     if (origin == null) return;
     final markerPos = Vec2(
       math.max(12.0, origin.x - 16),
-      math.max(12.0, origin.y - 16),
+      math.max(8.0, origin.y - 22),
     );
     final socket = SocketPort(
       id: SocketIds.initial(containerId),
@@ -1075,42 +1140,174 @@ final class SceneLayouter {
     positions[socket.id] = markerPos;
   }
 
-  void _addHistoryMarker({
-    required String socketId,
-    required String ownerCardId,
-    required String? targetId,
-    required SocketShape shape,
-    required double verticalOffset,
+  void _addUpwardLocalAnchor({
+    required DiagramGraph graph,
+    required String containerId,
     required Map<String, Vec2> positions,
     required List<SocketPort> ownSockets,
   }) {
-    if (targetId == null) return;
-    final targetPos = positions[SocketIds.input(targetId)];
-    if (targetPos == null) return;
-    final markerPos = Vec2(
-      math.max(16.0, targetPos.x - 42),
-      math.max(14.0, targetPos.y + verticalOffset),
+    if (!graph.upwardLocalAncestors.contains(containerId)) return;
+    final pos = const Vec2(28, 16);
+    final sock = SocketPort(
+      id: SocketIds.localReturn(containerId),
+      ownerCardId: containerId,
+      center: pos,
+      shape: .hollowRing,
+      color: ScenePalette.wireStandard,
+      side: .west,
     );
-    final socket = SocketPort(
-      id: socketId,
-      ownerCardId: ownerCardId,
-      center: markerPos,
+    ownSockets.add(sock);
+    positions[sock.id] = pos;
+  }
+
+  /// Places left-border `[H]` / `[H*]` sockets on composite containers,
+  /// docking any `shallowHistoryDefault` / `deepHistoryDefault` action text
+  /// flush onto the interior right half (`[ H* | / reopenLast ]`) so default
+  /// history wires leave directly from the docked pill without floating badges.
+  double _addCompositeHistorySockets({
+    required DiagramGraph graph,
+    required String containerId,
+    required List<GraphEdge> scopeEdges,
+    required Map<String, Vec2> positions,
+    required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
+  }) {
+    final hasShallow = graph.shallowHistoryStates.contains(containerId);
+    final hasDeep = graph.deepHistoryStates.contains(containerId);
+    if (!hasShallow && !hasDeep) return 20.0;
+
+    final deepFirst =
+        hasShallow &&
+        hasDeep &&
+        _shouldPlaceDeepHistoryFirst(
+          graph: graph,
+          containerId: containerId,
+          scopeEdges: scopeEdges,
+          positions: positions,
+        );
+
+    final order = [
+      if (deepFirst) ...[true, false] else ...[
+        if (hasShallow) false,
+        if (hasDeep) true,
+      ],
+    ];
+    var cursorY = 18.0;
+    for (final isDeep in order) {
+      _addSingleHistorySocket(
+        graph: graph,
+        containerId: containerId,
+        inId: isDeep
+            ? SocketIds.inputHistoryDeep(containerId)
+            : SocketIds.inputHistoryShallow(containerId),
+        outId: isDeep
+            ? SocketIds.historyDeepOut(containerId)
+            : SocketIds.historyShallowOut(containerId),
+        shape: isDeep ? .historyDeep : .historyShallow,
+        y: cursorY,
+        positions: positions,
+        ownSockets: ownSockets,
+        borderPills: borderPills,
+      );
+      cursorY += 24;
+    }
+    return cursorY + 8.0;
+  }
+
+  /// Places `[H*]` above `[H]` when `[H*]` targets a further-right/higher child
+  /// or carries a docked action pill so `[H]`'s downward wire never crosses
+  /// through `[ H* | / action ]`.
+  bool _shouldPlaceDeepHistoryFirst({
+    required DiagramGraph graph,
+    required String containerId,
+    required List<GraphEdge> scopeEdges,
+    required Map<String, Vec2> positions,
+  }) {
+    final shallowOut = SocketIds.historyShallowOut(containerId);
+    final deepOut = SocketIds.historyDeepOut(containerId);
+    Vec2? shallowTarget;
+    Vec2? deepTarget;
+    for (final edge in scopeEdges) {
+      if (edge.fromSocketId == shallowOut) {
+        shallowTarget = positions[edge.toSocketId];
+      } else if (edge.fromSocketId == deepOut) {
+        deepTarget = positions[edge.toSocketId];
+      }
+    }
+    if (shallowTarget != null && deepTarget != null) {
+      if (deepTarget.x > shallowTarget.x + 24) return true;
+      if (deepTarget.y < shallowTarget.y - 12) return true;
+    }
+    final deepHasDetail = graph.historyDetails.containsKey(
+      SocketIds.inputHistoryDeep(containerId),
+    );
+    final shallowHasDetail = graph.historyDetails.containsKey(
+      SocketIds.inputHistoryShallow(containerId),
+    );
+    return deepHasDetail && !shallowHasDetail;
+  }
+
+  void _addSingleHistorySocket({
+    required DiagramGraph graph,
+    required String containerId,
+    required String inId,
+    required String outId,
+    required SocketShape shape,
+    required double y,
+    required Map<String, Vec2> positions,
+    required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
+  }) {
+    final sock = SocketPort(
+      id: inId,
+      ownerCardId: containerId,
+      center: Vec2(0, y),
       shape: shape,
       color: ScenePalette.historyAccent,
-      side: .east,
+      side: .west,
     );
-    ownSockets.add(socket);
-    positions[socketId] = markerPos;
+    ownSockets.add(sock);
+    positions[inId] = sock.center;
+
+    if (graph.historyDetails[inId] case final detail?) {
+      final detailW = math.max(
+        56.0,
+        metrics.estimateTextWidth(detail, fontSize: 9.8) + 18,
+      );
+      final pillRect = Rect2D(
+        left: 10,
+        top: y - 8.5,
+        width: detailW,
+        height: 17,
+      );
+      borderPills.add(
+        BorderPortPill(
+          portName: '',
+          detailText: detail,
+          color: ScenePalette.historyAccent,
+          side: .west,
+          socketId: inId,
+          rect: pillRect,
+          isHistoryDetail: true,
+        ),
+      );
+      positions[outId] = Vec2(pillRect.right, y);
+    } else {
+      positions[outId] = Vec2(10, y);
+    }
   }
 
   void _placeCompositeEntryAlley({
+    required DiagramGraph graph,
     required String containerId,
     required Map<String, BorderSpec> entryPorts,
     required List<EntryBranchSpec> entrySubSpecs,
+    required double minStartY,
     required double contentHeight,
     required List<GraphEdge> scopeEdges,
     required Map<String, Vec2> positions,
     required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
     required List<EntrySubRow> placedSubRows,
   }) {
     if (entryPorts.isEmpty) return;
@@ -1120,20 +1317,24 @@ final class SceneLayouter {
       (subsByPort[spec.portName] ??= []).add(spec);
     }
 
-    // Score each EntryPoint by its target children's Y barycenter so West
-    // ports minimize crossings against internal child positions.
     final portEntries = <_PortPlacement>[];
     var declIdx = 0;
     for (final port in entryPorts.keys) {
       final sid = SocketIds.entryPoint(containerId, port);
+      final pillOut = SocketIds.entryPillOut(containerId, port);
       final subs = subsByPort[port] ?? const <EntryBranchSpec>[];
-      final targetY = _entryPortTargetBarycenter(sid, subs, scopeEdges, positions);
-      final color = _borderPortColor(sid, scopeEdges, port);
+      final isPassThrough = graph.passThroughEntrySockets.contains(sid);
+      final targetY = isPassThrough
+          ? contentHeight - 24
+          : _entryPortTargetBarycenter(pillOut, subs, scopeEdges, positions);
+      final color = _borderPortColor(pillOut, sid, scopeEdges, port);
       portEntries.add(
         _PortPlacement(
           port: port,
           socketId: sid,
-          desiredY: targetY ?? (metrics.containerPadV + 20 + declIdx * 36),
+          pillOutId: pillOut,
+          detailText: graph.entryPillDetails[sid],
+          desiredY: targetY ?? (minStartY + declIdx * 36),
           color: color,
           declIndex: declIdx++,
           subs: subs,
@@ -1145,72 +1346,135 @@ final class SceneLayouter {
       return cmp != 0 ? cmp : a.declIndex.compareTo(b.declIndex);
     });
 
-    var cursorMinY = 20.0;
+    var cursorMinY = minStartY;
     for (final entry in portEntries) {
       if (entry.subs.isEmpty) {
-        final maxY = math.max(20.0, contentHeight - 20.0);
-        final y = math.min(maxY, math.max(cursorMinY, entry.desiredY));
-        final sock = SocketPort(
-          id: entry.socketId,
-          ownerCardId: containerId,
-          center: Vec2(0, y),
-          shape: .diamond,
-          color: entry.color,
-          label: entry.port,
-          side: .west,
+        cursorMinY = _placeAttachedSingleEntryPort(
+          containerId: containerId,
+          entry: entry,
+          minY: cursorMinY,
+          contentHeight: contentHeight,
+          positions: positions,
+          ownSockets: ownSockets,
+          borderPills: borderPills,
         );
-        ownSockets.add(sock);
-        positions[sock.id] = sock.center;
-        cursorMinY = y + metrics.portSpacing;
-        continue;
+      } else {
+        cursorMinY = _placeAttachedMultiBranchEntryPort(
+          containerId: containerId,
+          entry: entry,
+          minY: cursorMinY,
+          contentHeight: contentHeight,
+          positions: positions,
+          ownSockets: ownSockets,
+          borderPills: borderPills,
+          placedSubRows: placedSubRows,
+        );
       }
-
-      cursorMinY = _placeEntryPortWithSubRows(
-        containerId: containerId,
-        entry: entry,
-        minY: cursorMinY,
-        contentHeight: contentHeight,
-        positions: positions,
-        ownSockets: ownSockets,
-        placedSubRows: placedSubRows,
-      );
     }
   }
 
-  double _placeEntryPortWithSubRows({
+  double _placeAttachedSingleEntryPort({
     required String containerId,
     required _PortPlacement entry,
     required double minY,
     required double contentHeight,
     required Map<String, Vec2> positions,
     required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
+  }) {
+    final pillH = metrics.borderPillHeight;
+    final maxY = math.max(minY, contentHeight - pillH / 2 - 12);
+    final cy = math.min(maxY, math.max(minY, entry.desiredY));
+    final pillW = metrics.measureBorderPillWidth(entry.port, entry.detailText);
+    final pillRect = Rect2D(left: 0, top: cy - pillH / 2, width: pillW, height: pillH);
+
+    borderPills.add(
+      BorderPortPill(
+        portName: entry.port,
+        detailText: entry.detailText,
+        color: entry.color,
+        side: .west,
+        socketId: entry.socketId,
+        rect: pillRect,
+      ),
+    );
+    final diamond = SocketPort(
+      id: entry.socketId,
+      ownerCardId: containerId,
+      center: Vec2(0, cy),
+      shape: .diamond,
+      color: entry.color,
+      side: .west,
+    );
+    ownSockets.add(diamond);
+    positions[diamond.id] = diamond.center;
+    positions[entry.pillOutId] = Vec2(pillRect.right, cy);
+    return cy + pillH + 12;
+  }
+
+  double _placeAttachedMultiBranchEntryPort({
+    required String containerId,
+    required _PortPlacement entry,
+    required double minY,
+    required double contentHeight,
+    required Map<String, Vec2> positions,
+    required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
     required List<EntrySubRow> placedSubRows,
   }) {
-    final sortedSubs = [...entry.subs]
-      ..sort((a, b) {
-        final ya = _subRowTargetY(a, positions) ?? (a.branchIndex * 100.0);
-        final yb = _subRowTargetY(b, positions) ?? (b.branchIndex * 100.0);
-        return ya.compareTo(yb);
-      });
-
+    // Keep strict YAML declaration order with [else] strictly last at bottom.
+    final subs = entry.subs;
     final rowH = metrics.entrySubRowHeight;
-    const rowGap = 6.0;
-    const headerGap = 20.0;
-    final totalH = sortedSubs.length * rowH + (sortedSubs.length - 1) * rowGap;
-    var blockTop = math.max(minY + headerGap, entry.desiredY - totalH / 2);
-    if (blockTop + totalH > contentHeight - 14) {
-      blockTop = math.max(minY + headerGap, contentHeight - 14 - totalH);
+    final totalH = subs.length * rowH;
+    var blockTop = math.max(minY - rowH / 2, entry.desiredY - totalH / 2);
+    if (blockTop + totalH > contentHeight - 12) {
+      blockTop = math.max(minY - rowH / 2, contentHeight - 12 - totalH);
     }
 
-    const subLeft = 22.0;
-    for (var i = 0; i < sortedSubs.length; i++) {
-      final sub = sortedSubs[i];
-      final pillW = math.max(
-        52.0,
-        metrics.estimateTextWidth(sub.text, fontSize: 10.2) + 18,
-      );
-      final top = blockTop + i * (rowH + rowGap);
-      final rect = Rect2D(left: subLeft, top: top, width: pillW, height: rowH);
+    // Keep West port pill 1 unit tall anchored at border diamond, with stacked
+    // branch cells attached flush against its right edge (zero gap).
+    final pillW = metrics.measureBorderPillWidth(entry.port, null);
+    final pillH = metrics.borderPillHeight;
+    final portY = blockTop + totalH / 2;
+    final pillRect = Rect2D(
+      left: 0,
+      top: portY - pillH / 2,
+      width: pillW,
+      height: pillH,
+    );
+    borderPills.add(
+      BorderPortPill(
+        portName: entry.port,
+        color: entry.color,
+        side: .west,
+        socketId: entry.socketId,
+        rect: pillRect,
+        isSplitRoot: true,
+      ),
+    );
+    final diamond = SocketPort(
+      id: entry.socketId,
+      ownerCardId: containerId,
+      center: Vec2(0, portY),
+      shape: .diamond,
+      color: entry.color,
+      side: .west,
+    );
+    ownSockets.add(diamond);
+    positions[diamond.id] = diamond.center;
+    positions[entry.pillOutId] = Vec2(pillRect.right, portY);
+
+    var maxSubW = 58.0;
+    for (final sub in subs) {
+      final w = metrics.estimateTextWidth(sub.text, fontSize: 10.2) + 22;
+      if (w > maxSubW) maxSubW = w;
+    }
+
+    final subLeft = pillRect.right;
+    for (var i = 0; i < subs.length; i++) {
+      final sub = subs[i];
+      final top = blockTop + i * rowH;
+      final rect = Rect2D(left: subLeft, top: top, width: maxSubW, height: rowH);
       placedSubRows.add(
         EntrySubRow(
           portName: sub.portName,
@@ -1218,80 +1482,46 @@ final class SceneLayouter {
           color: sub.color,
           socketId: sub.outSocketId,
           rect: rect,
+          isFirst: i == 0,
+          isLast: i == subs.length - 1,
+        ),
+      );
+      final outPos = Vec2(rect.right, rect.centerY);
+      ownSockets.add(
+        SocketPort(
+          id: sub.outSocketId,
+          ownerCardId: containerId,
+          center: outPos,
+          shape: .dot,
+          color: sub.color,
+          side: .east,
         ),
       );
       positions[sub.inSocketId] = Vec2(rect.left, rect.centerY);
-      final outSock = SocketPort(
-        id: sub.outSocketId,
-        ownerCardId: containerId,
-        center: Vec2(rect.right, rect.centerY),
-        shape: .dot,
-        color: sub.color,
-        side: .east,
-      );
-      ownSockets.add(outSock);
-      positions[outSock.id] = outSock.center;
+      positions[sub.outSocketId] = outPos;
     }
 
-    final portY = blockTop + totalH / 2;
-    final portSocket = SocketPort(
-      id: entry.socketId,
-      ownerCardId: containerId,
-      center: Vec2(0, portY),
-      shape: .diamond,
-      color: entry.color,
-      label: entry.port,
-      labelPos: Vec2(subLeft, blockTop - headerGap),
-      side: .west,
-    );
-    ownSockets.add(portSocket);
-    positions[portSocket.id] = portSocket.center;
-    return blockTop + totalH + 14.0;
+    return blockTop + totalH + 20.0;
   }
 
-  double? _entryPortTargetBarycenter(
-    String portSocketId,
-    List<EntryBranchSpec> subs,
-    List<GraphEdge> scopeEdges,
-    Map<String, Vec2> positions,
-  ) {
-    if (subs.isEmpty) {
-      return _averageTargetY(portSocketId, scopeEdges, positions);
-    }
-    var sum = 0.0;
-    var count = 0;
-    for (final sub in subs) {
-      final y = _subRowTargetY(sub, positions);
-      if (y != null) {
-        sum += y;
-        count++;
-      }
-    }
-    return count == 0 ? null : sum / count;
-  }
-
-  double? _subRowTargetY(EntryBranchSpec sub, Map<String, Vec2> positions) {
-    final targetId = sub.targetCardId;
-    if (targetId == null) return null;
-    return positions[SocketIds.input(targetId)]?.y;
-  }
-
-  void _placeBarycenterExitPorts({
+  void _placeCompositeExitPorts({
     required String containerId,
     required Map<String, BorderSpec> ports,
-    required double borderX,
+    required double containerWidth,
     required double contentHeight,
     required List<GraphEdge> scopeEdges,
     required Map<String, Vec2> positions,
     required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
   }) {
     if (ports.isEmpty) return;
     final desired = <(String port, double y, String color, int decl)>[];
     var decl = 0;
     for (final port in ports.keys) {
-      final socketId = SocketIds.exitPoint(containerId, port);
-      final avgY = _averageSourceY(socketId, scopeEdges, positions);
-      final color = _borderPortColor(socketId, scopeEdges, port);
+      final xpIn = SocketIds.exitPillIn(containerId, port);
+      final xpDiamond = SocketIds.exitPoint(containerId, port);
+      final avgY = _averageSourceY(xpIn, scopeEdges, positions);
+      final color = _borderPortColor(xpIn, xpDiamond, scopeEdges, port);
       desired.add((
         port,
         avgY ?? (metrics.containerPadV + 18 + decl * metrics.portSpacing),
@@ -1306,23 +1536,373 @@ final class SceneLayouter {
 
     final spacedYs = _spreadPortYs(
       [for (final item in desired) item.$2],
-      minY: 18,
-      maxY: math.max(18, contentHeight - 18),
+      minY: 20,
+      maxY: math.max(20, contentHeight - 20),
     );
+    final pillH = metrics.borderPillHeight;
     for (var i = 0; i < desired.length; i++) {
       final (port, _, color, _) = desired[i];
-      final socket = SocketPort(
-        id: SocketIds.exitPoint(containerId, port),
+      final cy = spacedYs[i];
+      final pillW = metrics.measureBorderPillWidth(port, null);
+      final pillRect = Rect2D(
+        left: containerWidth - pillW,
+        top: cy - pillH / 2,
+        width: pillW,
+        height: pillH,
+      );
+      final diamondId = SocketIds.exitPoint(containerId, port);
+      final inId = SocketIds.exitPillIn(containerId, port);
+      borderPills.add(
+        BorderPortPill(
+          portName: port,
+          color: color,
+          side: .east,
+          socketId: diamondId,
+          rect: pillRect,
+        ),
+      );
+      final diamond = SocketPort(
+        id: diamondId,
         ownerCardId: containerId,
-        center: Vec2(borderX, spacedYs[i]),
+        center: Vec2(containerWidth, cy),
         shape: .diamond,
         color: color,
-        label: port,
         side: .east,
       );
-      ownSockets.add(socket);
-      positions[socket.id] = socket.center;
+      ownSockets.add(diamond);
+      positions[diamondId] = diamond.center;
+      positions[inId] = Vec2(pillRect.left, cy);
     }
+  }
+
+  _ParallelBorders _placeParallelBorderPorts({
+    required DiagramGraph graph,
+    required String parallelId,
+    required StateNode node,
+    required double width,
+    required double contentHeight,
+    required List<GraphEdge> edges,
+    required Map<String, Vec2> socketPos,
+  }) {
+    final sockets = <SocketPort>[];
+    final pills = <BorderPortPill>[];
+    final positions = <String, Vec2>{};
+    final barrierLeftX = <String, double>{};
+    final barrierRange = <String, (double, double)>{};
+
+    _placeParallelEntryPills(
+      graph: graph,
+      parallelId: parallelId,
+      entryPoints: node.entryPoints,
+      contentHeight: contentHeight,
+      edges: edges,
+      socketPos: socketPos,
+      sockets: sockets,
+      pills: pills,
+      positions: positions,
+    );
+
+    final occupiedEast = <(double top, double bottom)>[];
+    final singlePorts = <String>[];
+    final pillH = metrics.borderPillHeight;
+
+    for (final port in node.exitPoints.keys) {
+      final xpDiamond = SocketIds.exitPoint(parallelId, port);
+      final xpIn = SocketIds.exitPillIn(parallelId, port);
+      final incomingYs = _incomingSocketYs(xpIn, edges, socketPos);
+      if (graph.barrierExitSockets.contains(xpDiamond) &&
+          incomingYs.length >= 2) {
+        incomingYs.sort();
+        final barH = math.max(32.0, (incomingYs.last - incomingYs.first) + 18);
+        final cy = (incomingYs.first + incomingYs.last) / 2;
+        final color = _borderPortColor(xpIn, xpDiamond, edges, port);
+        final pillW = metrics.measureBorderPillWidth(port, null) - 6;
+        final barLeftFace = width - 4.5;
+        final pillRect = Rect2D(
+          left: barLeftFace - pillW,
+          top: cy - pillH / 2,
+          width: pillW,
+          height: pillH,
+        );
+
+        occupiedEast.add((cy - barH / 2 - 14, cy + barH / 2 + 14));
+        pills.add(
+          BorderPortPill(
+            portName: port,
+            color: color,
+            side: .east,
+            socketId: xpDiamond,
+            rect: pillRect,
+            flushToBarrier: true,
+          ),
+        );
+        // Mount the tall synchronizing barrier bar directly on the East border
+        // edge (straddling width - 4.5 .. width + 4.5), replacing the diamond.
+        sockets.add(
+          SocketPort(
+            id: xpDiamond,
+            ownerCardId: parallelId,
+            center: Vec2(width, cy),
+            shape: .barrierPillBar,
+            barHeight: barH,
+            color: color,
+            side: .east,
+          ),
+        );
+        positions[xpDiamond] = Vec2(width, cy);
+        positions[xpIn] = Vec2(width - 3.0, cy);
+        barrierLeftX[xpIn] = width - 3.0;
+        barrierRange[xpIn] = (cy - barH / 2 + 6, cy + barH / 2 - 6);
+      } else {
+        singlePorts.add(port);
+      }
+    }
+
+    _placeParallelSingleExits(
+      parallelId: parallelId,
+      ports: singlePorts,
+      width: width,
+      contentHeight: contentHeight,
+      edges: edges,
+      socketPos: socketPos,
+      occupied: occupiedEast,
+      sockets: sockets,
+      pills: pills,
+      positions: positions,
+    );
+
+    return _ParallelBorders(
+      sockets: sockets,
+      pills: pills,
+      positions: positions,
+      barrierLeftXByExitIn: barrierLeftX,
+      barrierRangeByExitIn: barrierRange,
+    );
+  }
+
+  void _placeParallelEntryPills({
+    required DiagramGraph graph,
+    required String parallelId,
+    required Map<String, BorderSpec> entryPoints,
+    required double contentHeight,
+    required List<GraphEdge> edges,
+    required Map<String, Vec2> socketPos,
+    required List<SocketPort> sockets,
+    required List<BorderPortPill> pills,
+    required Map<String, Vec2> positions,
+  }) {
+    if (entryPoints.isEmpty) return;
+    final desired = <(String port, double y, String color, int decl)>[];
+    var decl = 0;
+    for (final port in entryPoints.keys) {
+      final sid = SocketIds.entryPoint(parallelId, port);
+      final pillOut = SocketIds.entryPillOut(parallelId, port);
+      final avgY = _averageTargetY(pillOut, edges, socketPos);
+      desired.add((
+        port,
+        avgY ?? (28.0 + decl * metrics.portSpacing),
+        _borderPortColor(pillOut, sid, edges, port),
+        decl++,
+      ));
+    }
+    desired.sort((a, b) {
+      final cmp = a.$2.compareTo(b.$2);
+      return cmp != 0 ? cmp : a.$4.compareTo(b.$4);
+    });
+    final ys = _spreadPortYs(
+      [for (final d in desired) d.$2],
+      minY: 22,
+      maxY: math.max(22, contentHeight - 22),
+    );
+    final pillH = metrics.borderPillHeight;
+    for (var i = 0; i < desired.length; i++) {
+      final (port, _, color, _) = desired[i];
+      final sid = SocketIds.entryPoint(parallelId, port);
+      final pillOut = SocketIds.entryPillOut(parallelId, port);
+      final detail = graph.entryPillDetails[sid];
+      final pillW = metrics.measureBorderPillWidth(port, detail);
+      final pillRect = Rect2D(
+        left: 0,
+        top: ys[i] - pillH / 2,
+        width: pillW,
+        height: pillH,
+      );
+      pills.add(
+        BorderPortPill(
+          portName: port,
+          detailText: detail,
+          color: color,
+          side: .west,
+          socketId: sid,
+          rect: pillRect,
+        ),
+      );
+      sockets.add(
+        SocketPort(
+          id: sid,
+          ownerCardId: parallelId,
+          center: Vec2(0, ys[i]),
+          shape: .diamond,
+          color: color,
+          side: .west,
+        ),
+      );
+      positions[sid] = Vec2(0, ys[i]);
+      positions[pillOut] = Vec2(pillRect.right, ys[i]);
+    }
+  }
+
+  void _placeParallelSingleExits({
+    required String parallelId,
+    required List<String> ports,
+    required double width,
+    required double contentHeight,
+    required List<GraphEdge> edges,
+    required Map<String, Vec2> socketPos,
+    required List<(double top, double bottom)> occupied,
+    required List<SocketPort> sockets,
+    required List<BorderPortPill> pills,
+    required Map<String, Vec2> positions,
+  }) {
+    final scored = <(String port, double avgY, int decl)>[];
+    for (var i = 0; i < ports.length; i++) {
+      final port = ports[i];
+      final xpIn = SocketIds.exitPillIn(parallelId, port);
+      final incomingYs = _incomingSocketYs(xpIn, edges, socketPos);
+      final avgY = incomingYs.isEmpty ? contentHeight - 28 : _mean(incomingYs);
+      scored.add((port, avgY, i));
+    }
+    scored.sort((a, b) {
+      final cmp = a.$2.compareTo(b.$2);
+      return cmp != 0 ? cmp : a.$3.compareTo(b.$3);
+    });
+
+    final pillH = metrics.borderPillHeight;
+    for (final (port, avgY, _) in scored) {
+      final xpDiamond = SocketIds.exitPoint(parallelId, port);
+      final xpIn = SocketIds.exitPillIn(parallelId, port);
+      final color = _borderPortColor(xpIn, xpDiamond, edges, port);
+      final cy = _snapNearestFreeY(avgY, occupied, contentHeight);
+      occupied.add((cy - 18, cy + 18));
+
+      final pillW = metrics.measureBorderPillWidth(port, null);
+      final pillRect = Rect2D(
+        left: width - pillW,
+        top: cy - pillH / 2,
+        width: pillW,
+        height: pillH,
+      );
+      pills.add(
+        BorderPortPill(
+          portName: port,
+          color: color,
+          side: .east,
+          socketId: xpDiamond,
+          rect: pillRect,
+        ),
+      );
+      sockets.add(
+        SocketPort(
+          id: xpDiamond,
+          ownerCardId: parallelId,
+          center: Vec2(width, cy),
+          shape: .diamond,
+          color: color,
+          side: .east,
+        ),
+      );
+      positions[xpDiamond] = Vec2(width, cy);
+      positions[xpIn] = Vec2(pillRect.left, cy);
+    }
+  }
+
+  double _snapNearestFreeY(
+    double targetY,
+    List<(double top, double bottom)> occupied,
+    double maxHeight,
+  ) {
+    const minAllowed = 22.0;
+    final maxAllowed = math.max(minAllowed, maxHeight - 20.0);
+    var candidate = targetY.clamp(minAllowed, maxAllowed);
+    for (final (top, bottom) in occupied) {
+      if (candidate >= top && candidate <= bottom) {
+        final above = top - 8;
+        final below = bottom + 8;
+        final canAbove = above >= minAllowed;
+        final canBelow = below <= maxAllowed;
+        if (canAbove &&
+            (!canBelow || (targetY - above).abs() <= (below - targetY).abs())) {
+          candidate = above;
+        } else {
+          candidate = below.clamp(minAllowed, maxAllowed);
+        }
+      }
+    }
+    return candidate.clamp(minAllowed, maxAllowed);
+  }
+
+  List<WireNoodle> _routeParallelWires({
+    required List<GraphEdge> edges,
+    required Map<String, Vec2> socketPos,
+    required List<SocketPort> allSockets,
+    required Map<String, double> barrierLeftXByExitIn,
+    required Map<String, (double, double)> barrierRangeByExitIn,
+    required List<RouteObstacle> obstacles,
+    required double leftGutterX,
+    required double rightGutterX,
+    required double contentHeight,
+  }) {
+    final socketById = <String, SocketPort>{
+      for (final s in allSockets) s.id: s,
+    };
+    final requests = <RouteRequest>[];
+    for (final edge in edges) {
+      final fromPos = socketPos[edge.fromSocketId];
+      var toPos = socketPos[edge.toSocketId];
+      if (fromPos == null || toPos == null) continue;
+
+      if (barrierLeftXByExitIn[edge.toSocketId] case final barX?) {
+        final (barTop, barBot) = barrierRangeByExitIn[edge.toSocketId]!;
+        toPos = Vec2(barX, fromPos.y.clamp(barTop, barBot));
+      }
+
+      requests.add(
+        RouteRequest(
+          id: edge.id,
+          chainGroupId: edge.chainGroupId,
+          fromSocketId: edge.fromSocketId,
+          toSocketId: edge.toSocketId,
+          fromCardId: edge.fromCardId,
+          toCardId: edge.toCardId,
+          fromPos: fromPos,
+          toPos: toPos,
+          fromRank: edge.fromSocketId.startsWith('epOut:') ? -1 : 0,
+          toRank: edge.toSocketId.startsWith('xpIn:') ? 1 : 0,
+          color: edge.color,
+          strokeStyle: edge.strokeStyle,
+          labelText: edge.label,
+        ),
+      );
+    }
+
+    final gutterX = [leftGutterX, rightGutterX];
+    final plan = router.plan(
+      requests: requests,
+      obstacles: obstacles,
+      rankCount: 1,
+      gutterBaseX: gutterX,
+      contentTop: 8,
+      contentBottom: contentHeight - 8,
+    );
+    return router.emit(
+      plan: plan,
+      requests: requests,
+      gutterCenterX: gutterX,
+      contentTop: 8,
+      contentBottom: contentHeight - 8,
+      socketsById: socketById,
+      obstacles: obstacles,
+    );
   }
 
   List<RouteRequest> _buildRouteRequests({
@@ -1344,13 +1924,14 @@ final class SceneLayouter {
 
       final fromRank = fromChild != null
           ? (ranked.rankOf[fromChild] ?? 0)
-          : (edge.fromSocketId.startsWith('ep:') ||
-                    edge.fromSocketId.startsWith('epb:')
+          : (edge.fromSocketId.startsWith('epOut:') ||
+                    edge.fromSocketId.startsWith('epb:') ||
+                    edge.fromSocketId.startsWith('histH')
                 ? -1
                 : 0);
       final toRank = toChild != null
           ? (ranked.rankOf[toChild] ?? 0)
-          : (edge.toSocketId.startsWith('xp:') ? rankCount : 0);
+          : (edge.toSocketId.startsWith('xpIn:') ? rankCount : 0);
 
       final isBack =
           fromChild != null &&
@@ -1378,259 +1959,13 @@ final class SceneLayouter {
           isStartMarker: edge.isStartMarker,
           isCrownInitial: edge.toSocketId.startsWith('initPin:'),
           isEntrySubStub: edge.isEntrySubStub,
+          isDownwardLocal: edge.isDownwardLocal,
+          isUpwardLocal: edge.isUpwardLocal,
           labelText: edge.label,
         ),
       );
     }
     return requests;
-  }
-
-  List<SocketPort> _placeParallelBorderSockets({
-    required DiagramGraph graph,
-    required String parallelId,
-    required StateNode node,
-    required double width,
-    required double contentHeight,
-    required List<GraphEdge> edges,
-    required Map<String, Vec2> socketPos,
-  }) {
-    final result = <SocketPort>[];
-    _placeParallelEntrySockets(
-      graph: graph,
-      parallelId: parallelId,
-      entryPoints: node.entryPoints,
-      contentHeight: contentHeight,
-      edges: edges,
-      socketPos: socketPos,
-      out: result,
-    );
-
-    // Place multi-region barrier pill bars first, then snap single-region
-    // ExitPoints to their incoming barycenter (above or below barrier cleanly!).
-    final barrierRanges = <(double top, double bottom)>[];
-    final singlePorts = <String>[];
-    for (final port in node.exitPoints.keys) {
-      final sid = SocketIds.exitPoint(parallelId, port);
-      final incomingYs = _incomingSocketYs(sid, edges, socketPos);
-      if (graph.barrierExitSockets.contains(sid) && incomingYs.length >= 2) {
-        incomingYs.sort();
-        final barH = math.max(30.0, (incomingYs.last - incomingYs.first) + 18);
-        final centerY = (incomingYs.first + incomingYs.last) / 2;
-        barrierRanges.add((centerY - barH / 2 - 14, centerY + barH / 2 + 14));
-        result.add(
-          SocketPort(
-            id: sid,
-            ownerCardId: parallelId,
-            center: Vec2(width, centerY),
-            shape: .barrierPillBar,
-            barHeight: barH,
-            color: _borderPortColor(sid, edges, port),
-            label: port,
-            side: .east,
-          ),
-        );
-      } else {
-        singlePorts.add(port);
-      }
-    }
-
-    _placeParallelSingleExits(
-      parallelId: parallelId,
-      ports: singlePorts,
-      width: width,
-      contentHeight: contentHeight,
-      edges: edges,
-      socketPos: socketPos,
-      occupied: [...barrierRanges],
-      out: result,
-    );
-
-    return result;
-  }
-
-  void _placeParallelEntrySockets({
-    required DiagramGraph graph,
-    required String parallelId,
-    required Map<String, BorderSpec> entryPoints,
-    required double contentHeight,
-    required List<GraphEdge> edges,
-    required Map<String, Vec2> socketPos,
-    required List<SocketPort> out,
-  }) {
-    if (entryPoints.isEmpty) return;
-    final desired = <(String port, double y, String color, int decl)>[];
-    var decl = 0;
-    for (final port in entryPoints.keys) {
-      final sid = SocketIds.entryPoint(parallelId, port);
-      final avgY = _averageTargetY(sid, edges, socketPos);
-      desired.add((
-        port,
-        avgY ?? (30.0 + decl * metrics.portSpacing),
-        _borderPortColor(sid, edges, port),
-        decl++,
-      ));
-    }
-    desired.sort((a, b) {
-      final cmp = a.$2.compareTo(b.$2);
-      return cmp != 0 ? cmp : a.$4.compareTo(b.$4);
-    });
-    final ys = _spreadPortYs(
-      [for (final d in desired) d.$2],
-      minY: 22,
-      maxY: math.max(22, contentHeight - 22),
-    );
-    for (var i = 0; i < desired.length; i++) {
-      final (port, _, color, _) = desired[i];
-      final sid = SocketIds.entryPoint(parallelId, port);
-      final label = graph.parallelDefaultEntrySockets.contains(sid)
-          ? '$port ⇥ default'
-          : port;
-      out.add(
-        SocketPort(
-          id: sid,
-          ownerCardId: parallelId,
-          center: Vec2(0, ys[i]),
-          shape: .diamond,
-          color: color,
-          label: label,
-          side: .west,
-        ),
-      );
-    }
-  }
-
-  void _placeParallelSingleExits({
-    required String parallelId,
-    required List<String> ports,
-    required double width,
-    required double contentHeight,
-    required List<GraphEdge> edges,
-    required Map<String, Vec2> socketPos,
-    required List<(double top, double bottom)> occupied,
-    required List<SocketPort> out,
-  }) {
-    final scored = <(String port, double avgY, int decl)>[];
-    for (var i = 0; i < ports.length; i++) {
-      final port = ports[i];
-      final sid = SocketIds.exitPoint(parallelId, port);
-      final incomingYs = _incomingSocketYs(sid, edges, socketPos);
-      final avgY = incomingYs.isEmpty ? contentHeight - 28 : _mean(incomingYs);
-      scored.add((port, avgY, i));
-    }
-    scored.sort((a, b) {
-      final cmp = a.$2.compareTo(b.$2);
-      return cmp != 0 ? cmp : a.$3.compareTo(b.$3);
-    });
-
-    for (final (port, avgY, _) in scored) {
-      final sid = SocketIds.exitPoint(parallelId, port);
-      final y = _snapNearestFreeY(avgY, occupied, contentHeight);
-      occupied.add((y - 16, y + 16));
-      out.add(
-        SocketPort(
-          id: sid,
-          ownerCardId: parallelId,
-          center: Vec2(width, y),
-          shape: .diamond,
-          color: _borderPortColor(sid, edges, port),
-          label: port,
-          side: .east,
-        ),
-      );
-    }
-  }
-
-  double _snapNearestFreeY(
-    double targetY,
-    List<(double top, double bottom)> occupied,
-    double maxHeight,
-  ) {
-    final minAllowed = 22.0;
-    final maxAllowed = math.max(minAllowed, maxHeight - 18.0);
-    var candidate = targetY.clamp(minAllowed, maxAllowed);
-    for (final (top, bottom) in occupied) {
-      if (candidate >= top && candidate <= bottom) {
-        final above = top - 8;
-        final below = bottom + 8;
-        final canAbove = above >= minAllowed;
-        final canBelow = below <= maxAllowed;
-        if (canAbove && (!canBelow || (targetY - above).abs() <= (below - targetY).abs())) {
-          candidate = above;
-        } else {
-          candidate = below.clamp(minAllowed, maxAllowed);
-        }
-      }
-    }
-    return candidate.clamp(minAllowed, maxAllowed);
-  }
-
-  List<WireNoodle> _routeParallelWires({
-    required List<GraphEdge> edges,
-    required Map<String, Vec2> socketPos,
-    required List<SocketPort> borderSockets,
-    required List<SocketPort> allSockets,
-    required List<RouteObstacle> obstacles,
-    required double leftGutterX,
-    required double rightGutterX,
-    required double contentHeight,
-  }) {
-    final socketById = <String, SocketPort>{
-      for (final s in allSockets) s.id: s,
-    };
-    final requests = <RouteRequest>[];
-    for (final edge in edges) {
-      final fromPos = socketPos[edge.fromSocketId];
-      var toPos = socketPos[edge.toSocketId];
-      if (fromPos == null || toPos == null) continue;
-
-      final targetPort = socketById[edge.toSocketId];
-      if (targetPort != null &&
-          targetPort.shape == .barrierPillBar &&
-          targetPort.barHeight != null) {
-        final half = targetPort.barHeight! / 2 - 7;
-        final attachY = fromPos.y.clamp(
-          targetPort.center.y - half,
-          targetPort.center.y + half,
-        );
-        toPos = Vec2(targetPort.center.x, attachY);
-      }
-
-      requests.add(
-        RouteRequest(
-          id: edge.id,
-          chainGroupId: edge.chainGroupId,
-          fromSocketId: edge.fromSocketId,
-          toSocketId: edge.toSocketId,
-          fromCardId: edge.fromCardId,
-          toCardId: edge.toCardId,
-          fromPos: fromPos,
-          toPos: toPos,
-          fromRank: edge.fromSocketId.startsWith('ep:') ? -1 : 0,
-          toRank: edge.toSocketId.startsWith('xp:') ? 1 : 0,
-          color: edge.color,
-          strokeStyle: edge.strokeStyle,
-          labelText: edge.label,
-        ),
-      );
-    }
-
-    final gutterX = [leftGutterX, rightGutterX];
-    final plan = router.plan(
-      requests: requests,
-      obstacles: obstacles,
-      rankCount: 1,
-      gutterBaseX: gutterX,
-      contentTop: 8,
-      contentBottom: contentHeight - 8,
-    );
-    return router.emit(
-      plan: plan,
-      requests: requests,
-      gutterCenterX: gutterX,
-      contentTop: 8,
-      contentBottom: contentHeight - 8,
-      socketsById: socketById,
-    );
   }
 
   _CardSections _placeCardSections({
@@ -1640,17 +1975,23 @@ final class SceneLayouter {
     required List<HandlerSpec> handlers,
     required double middleHeight,
     required double minBodyHeight,
+    double downwardLocalX = 44.0,
   }) {
     final (lifecycleRect, lifecycleRows, afterLifecycleY) =
         _layoutLifecycleSection(width, metrics.headerHeight, lifecycleSpecs);
     final middleTop = afterLifecycleY;
     final afterMiddleY = middleTop + middleHeight;
     final (handlerRect, handlerRows, handlerSockets, afterHandlersY) =
-        _layoutHandlerSection(cardId, width, afterMiddleY, handlers);
+        _layoutHandlerSection(
+          cardId,
+          width,
+          afterMiddleY,
+          handlers,
+          downwardLocalX: downwardLocalX,
+        );
 
-    final totalHeight = math.max(
-      afterHandlersY,
-      metrics.headerHeight + minBodyHeight,
+    final totalHeight = metrics.snap8Up(
+      math.max(afterHandlersY, metrics.headerHeight + minBodyHeight),
     );
 
     return _CardSections(
@@ -1689,10 +2030,12 @@ final class SceneLayouter {
       cursorY += metrics.lifecycleRowHeight;
     }
     cursorY += metrics.lifecyclePaddingV;
+    final sectionH = metrics.snap8Up(cursorY - startY);
+    final endY = startY + sectionH;
     return (
-      Rect2D(left: 0, top: startY, width: width, height: cursorY - startY),
+      Rect2D(left: 0, top: startY, width: width, height: sectionH),
       rows,
-      cursorY,
+      endY,
     );
   }
 
@@ -1700,9 +2043,19 @@ final class SceneLayouter {
     String cardId,
     double width,
     double startY,
-    List<HandlerSpec> handlers,
-  ) {
+    List<HandlerSpec> handlers, {
+    double downwardLocalX = 44.0,
+  }) {
     if (handlers.isEmpty) return (null, const [], const [], startY);
+    var hasDownwardLocal = false;
+    for (final h in handlers) {
+      if (h.isDownwardLocal) {
+        hasDownwardLocal = true;
+        break;
+      }
+    }
+    final internalLeftX = hasDownwardLocal ? downwardLocalX : 10.0;
+
     var cursorY = startY + metrics.handlerPaddingV;
     final rows = <HandlerRow>[];
     final sockets = <SocketPort>[];
@@ -1719,6 +2072,10 @@ final class SceneLayouter {
           guard: h.guard,
           action: h.action,
           isInternal: h.isInternal,
+          isDownwardLocal: h.isDownwardLocal,
+          downwardLocalX: downwardLocalX,
+          internalLeftX: internalLeftX,
+          isAfter: h.isAfter,
           edgeKind: h.kind,
           socketId: h.socketId,
           color: h.color,
@@ -1726,15 +2083,13 @@ final class SceneLayouter {
         ),
       );
       if (!h.isInternal && h.socketId != null) {
-        final isLocal = h.kind == .local;
         sockets.add(
-          SocketPort(
-            id: h.socketId!,
-            ownerCardId: cardId,
-            center: Vec2(isLocal ? width - 2 : width, rowRect.centerY),
-            shape: isLocal ? .hollowRing : .dot,
-            color: h.color,
-            side: .east,
+          _buildHandlerSocket(
+            cardId,
+            width,
+            rowRect.centerY,
+            h,
+            downwardLocalX: downwardLocalX,
           ),
         );
       }
@@ -1749,6 +2104,53 @@ final class SceneLayouter {
     );
   }
 
+  SocketPort _buildHandlerSocket(
+    String cardId,
+    double cardWidth,
+    double centerY,
+    HandlerSpec h, {
+    double downwardLocalX = 44.0,
+  }) {
+    if (h.isDownwardLocal) {
+      return SocketPort(
+        id: h.socketId!,
+        ownerCardId: cardId,
+        center: Vec2(downwardLocalX, centerY),
+        shape: .hollowRing,
+        color: h.color,
+        side: .west,
+      );
+    }
+    final isLocal = h.kind == .local;
+    return SocketPort(
+      id: h.socketId!,
+      ownerCardId: cardId,
+      center: Vec2(isLocal ? cardWidth - 2 : cardWidth, centerY),
+      shape: isLocal ? .hollowRing : .dot,
+      color: h.color,
+      side: .east,
+    );
+  }
+
+  double _lifecycleSectionHeight(List<_LifecycleSpec> specs) {
+    if (specs.isEmpty) return 0;
+    return metrics.snap8Up(
+      metrics.lifecyclePaddingV * 2 + specs.length * metrics.lifecycleRowHeight,
+    );
+  }
+
+  Map<int, double> _handlerRowOffsetsRelativeToStrip(List<HandlerSpec> handlers) {
+    final map = <int, double>{};
+    var cursorY = metrics.handlerPaddingV;
+    for (var i = 0; i < handlers.length; i++) {
+      if (handlers[i].isDownwardLocal) {
+        map[i] = cursorY + metrics.handlerRowHeight / 2;
+      }
+      cursorY += metrics.handlerRowHeight;
+    }
+    return map;
+  }
+
   List<_LifecycleSpec> _buildLifecycleSpecs(StateNode node) => [
     if (node.entry case final entry?)
       _LifecycleSpec(.entry, 'entry', '/ $entry'),
@@ -1761,19 +2163,17 @@ final class SceneLayouter {
 
   double _measureHeaderWidth(
     String title, {
-    required List<String> historyBadges,
-    bool hasChevron = false,
+    required NodeKind kind,
+    bool isCollapsed = false,
     int collapsedCount = 0,
   }) {
+    final hasIcon = kind != .composite || isCollapsed;
     var width =
         metrics.textPaddingH * 2 +
         metrics.estimateTextWidth(title, fontSize: 13) +
-        (hasChevron ? 22 : 10);
+        (hasIcon ? 22 : 6);
     if (collapsedCount > 0) {
       width += metrics.estimateTextWidth('$collapsedCount', fontSize: 10) + 22;
-    }
-    for (final badge in historyBadges) {
-      width += metrics.estimateTextWidth(badge, fontSize: 10) + 18;
     }
     return width;
   }
@@ -1784,29 +2184,54 @@ final class SceneLayouter {
       final line = '${spec.prefix}  ${spec.text}';
       final w =
           metrics.textPaddingH * 2 +
-          20 +
+          22 +
           metrics.estimateTextWidth(line, fontSize: 11);
       if (w > maxW) maxW = w;
     }
     return maxW;
   }
 
-  double _measureHandlersWidth(List<HandlerSpec> handlers) {
+  double _measureHandlersWidth(
+    List<HandlerSpec> handlers, {
+    double downwardLocalX = 44.0,
+  }) {
+    final hasDownward = _hasDownwardLocalHandler(handlers);
     var maxW = 0.0;
     for (final h in handlers) {
-      final parts = [
-        if (h.isInternal) 'internal',
-        h.trigger,
-        if (h.guard != null) '[${h.guard}]',
-        if (h.action != null) '/ ${h.action}',
-      ];
-      final w =
-          metrics.textPaddingH * 2 +
-          28 +
-          metrics.estimateTextWidth(parts.join(' '), fontSize: 11);
+      final w = _measureSingleHandlerWidth(
+        h,
+        hasDownward: hasDownward,
+        downwardLocalX: downwardLocalX,
+      );
       if (w > maxW) maxW = w;
     }
     return maxW;
+  }
+
+  bool _hasDownwardLocalHandler(List<HandlerSpec> handlers) {
+    for (final h in handlers) {
+      if (h.isDownwardLocal) return true;
+    }
+    return false;
+  }
+
+  double _measureSingleHandlerWidth(
+    HandlerSpec h, {
+    required bool hasDownward,
+    required double downwardLocalX,
+  }) {
+    final parts = [
+      if (h.isInternal) 'internal',
+      h.trigger,
+      if (h.guard != null) '[${h.guard}]',
+      if (h.action != null) '/ ${h.action}',
+    ];
+    final usesIndentedLane = h.isDownwardLocal || (h.isInternal && hasDownward);
+    final leftInset = usesIndentedLane ? downwardLocalX + 18 : 30.0;
+    final extra = leftInset + (h.isAfter ? 16 : 0);
+    return metrics.textPaddingH * 2 +
+        extra +
+        metrics.estimateTextWidth(parts.join(' '), fontSize: 11);
   }
 
   double _collapsedPortBandHeight(StateNode node) {
@@ -1860,38 +2285,156 @@ final class SceneLayouter {
     return result;
   }
 
+  double _computeEntryAlleyReach(
+    DiagramGraph graph,
+    String containerId,
+    Map<String, BorderSpec> entryPorts,
+    List<EntryBranchSpec> entrySubSpecs,
+  ) {
+    if (entryPorts.isEmpty) return 0;
+    final subsByPort = <String, List<EntryBranchSpec>>{};
+    for (final sub in entrySubSpecs) {
+      (subsByPort[sub.portName] ??= []).add(sub);
+    }
+    var maxPortReach = 0.0;
+    for (final port in entryPorts.keys) {
+      final sid = SocketIds.entryPoint(containerId, port);
+      final detail = graph.entryPillDetails[sid];
+      var reach = metrics.measureBorderPillWidth(port, detail);
+      final subs = subsByPort[port];
+      if (subs != null && subs.isNotEmpty) {
+        var maxSubW = 58.0;
+        for (final s in subs) {
+          final sw = metrics.estimateTextWidth(s.text, fontSize: 10.2) + 22;
+          if (sw > maxSubW) maxSubW = sw;
+        }
+        reach += maxSubW;
+      }
+      if (reach > maxPortReach) maxPortReach = reach;
+    }
+    return maxPortReach;
+  }
+
+  double _computeHistoryDetailReach(DiagramGraph graph, String containerId) {
+    var reach = 0.0;
+    for (final id in [
+      SocketIds.inputHistoryShallow(containerId),
+      SocketIds.inputHistoryDeep(containerId),
+    ]) {
+      if (graph.historyDetails[id] case final detail?) {
+        final w =
+            10.0 +
+            math.max(56.0, metrics.estimateTextWidth(detail, fontSize: 9.8) + 18);
+        if (w > reach) reach = w;
+      }
+    }
+    return reach;
+  }
+
   double _computeLeftPadding({
-    required int entryPortCount,
+    required DiagramGraph graph,
+    required String containerId,
+    required Map<String, BorderSpec> entryPorts,
     required List<EntryBranchSpec> entrySubSpecs,
     required bool hasStartMarker,
+    required bool hasLeftHistory,
+    required bool hasDownwardLocal,
     double? padHOverride,
   }) {
-    if (entryPortCount > 0) {
-      var maxSubW = 0.0;
-      for (final sub in entrySubSpecs) {
-        final w = math.max(
-          52.0,
-          metrics.estimateTextWidth(sub.text, fontSize: 10.2) + 18,
-        );
-        if (w > maxSubW) maxSubW = w;
-      }
-      final subAlley = maxSubW > 0 ? 22.0 + maxSubW + 38.0 : 0.0;
-      final trackAlley =
-          metrics.entryAlleyMinWidth + entryPortCount * 12.0;
-      return math.max(subAlley, trackAlley);
+    var needed = padHOverride ?? metrics.containerPadH;
+    if (hasStartMarker) needed = math.max(needed, 48);
+    if (hasLeftHistory) {
+      needed = math.max(needed, 64);
+      final histReach = _computeHistoryDetailReach(graph, containerId);
+      if (histReach > 0) needed = math.max(needed, histReach + 36);
     }
-    if (hasStartMarker) {
-      return math.max(padHOverride ?? metrics.containerPadH, 46);
+    if (hasDownwardLocal) needed = math.max(needed, 64);
+
+    if (entryPorts.isNotEmpty) {
+      final maxPortReach = _computeEntryAlleyReach(
+        graph,
+        containerId,
+        entryPorts,
+        entrySubSpecs,
+      );
+      final extraMargin = hasDownwardLocal ? 72.0 : 48.0;
+      final alley = math.max(
+        metrics.entryAlleyMinWidth + entryPorts.length * 12,
+        maxPortReach + extraMargin,
+      );
+      needed = math.max(needed, alley);
     }
-    return padHOverride ?? metrics.containerPadH;
+
+    return metrics.snap16Up(needed);
   }
 
   double _computeRightPadding({
-    required bool hasExitPorts,
+    required Map<String, BorderSpec> exitPorts,
+    required bool hasUpwardLocal,
     double? padHOverride,
   }) {
-    if (hasExitPorts) return metrics.exitPortMargin + 14;
-    return padHOverride ?? metrics.containerPadH;
+    var needed = padHOverride ?? metrics.containerPadH;
+    if (hasUpwardLocal) needed = math.max(needed, 48);
+    if (exitPorts.isNotEmpty) {
+      var maxPillW = 0.0;
+      for (final port in exitPorts.keys) {
+        final w = metrics.measureBorderPillWidth(port, null);
+        if (w > maxPillW) maxPillW = w;
+      }
+      needed = math.max(needed, math.max(metrics.exitPortMargin, maxPillW + 44));
+    }
+    return metrics.snap16Up(needed);
+  }
+
+  double _parallelEntryAlleyWidth(
+    DiagramGraph graph,
+    String parallelId,
+    Map<String, BorderSpec> entryPoints,
+  ) {
+    var maxW = 0.0;
+    for (final port in entryPoints.keys) {
+      final sid = SocketIds.entryPoint(parallelId, port);
+      final w = metrics.measureBorderPillWidth(
+        port,
+        graph.entryPillDetails[sid],
+      );
+      if (w > maxW) maxW = w;
+    }
+    return metrics.snap16Up(
+      math.max(metrics.entryAlleyMinWidth, maxW + 48),
+    );
+  }
+
+  double _parallelExitAlleyWidth(Map<String, BorderSpec> exitPoints) {
+    var maxW = 0.0;
+    for (final port in exitPoints.keys) {
+      final w = metrics.measureBorderPillWidth(port, null);
+      if (w > maxW) maxW = w;
+    }
+    return metrics.snap16Up(math.max(metrics.exitPortMargin, maxW + 56));
+  }
+
+  double _entryAlleyRequiredHeight(
+    Map<String, BorderSpec> entryPorts,
+    List<EntryBranchSpec> entrySubSpecs, {
+    required bool hasLeftHistory,
+  }) {
+    var total = hasLeftHistory ? 56.0 : 0.0;
+    if (entryPorts.isEmpty) return total;
+    final countsByPort = <String, int>{};
+    for (final sub in entrySubSpecs) {
+      countsByPort[sub.portName] = (countsByPort[sub.portName] ?? 0) + 1;
+    }
+    total += 16.0;
+    for (final port in entryPorts.keys) {
+      final subCount = countsByPort[port] ?? 0;
+      if (subCount > 0) {
+        total += subCount * (metrics.entrySubRowHeight + 6.0) + 22.0;
+      } else {
+        total += metrics.borderPillHeight + 14.0;
+      }
+    }
+    return total;
   }
 
   List<double> _computeLabelGutterExtras({
@@ -1913,8 +2456,10 @@ final class SceneLayouter {
         continue;
       }
       final (labelWidth, _) = metrics.measureWireLabel(text);
-      final neededExtra = math.max(0.0, labelWidth + 28 - metrics.rankGap);
-      if (neededExtra > extras[toRank]) extras[toRank] = neededExtra;
+      final neededExtra = math.max(0.0, labelWidth + 76 - metrics.rankGap);
+      if (neededExtra > extras[toRank]) {
+        extras[toRank] = metrics.snap16Up(neededExtra);
+      }
     }
     return extras;
   }
@@ -1940,9 +2485,6 @@ final class SceneLayouter {
         containerId: regionId,
         childIds: graph.childrenByContainer[regionId] ?? const [],
         initialId: graph.nodesById[regionId]!.initial,
-        shallowHistoryTarget:
-            graph.nodesById[regionId]!.shallowHistoryDefault?.to,
-        deepHistoryTarget: graph.nodesById[regionId]!.deepHistoryDefault?.to,
         entryPorts: const {},
         exitPorts: const {},
         padHOverride: metrics.regionPadH,
@@ -1972,7 +2514,9 @@ final class SceneLayouter {
       final sub = regionLayouts[regionId]!;
       if (i > 0) dividers.add(cursorY);
 
-      final bandHeight = metrics.regionHeaderHeight + sub.height;
+      final bandHeight = metrics.snap8Up(
+        metrics.regionHeaderHeight + sub.height,
+      );
       bands.add(
         RegionBand(
           id: regionId,
@@ -2045,7 +2589,12 @@ final class SceneLayouter {
   ) {
     final siblingEdges = <RankEdge>[];
     for (final edge in scopeEdges) {
-      if (edge.isStartMarker || edge.isEntrySubStub) continue;
+      if (edge.isStartMarker ||
+          edge.isEntrySubStub ||
+          edge.isDownwardLocal ||
+          edge.isUpwardLocal) {
+        continue;
+      }
       final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
       if (fromChild != null && toChild != null && fromChild != toChild) {
@@ -2060,6 +2609,7 @@ final class SceneLayouter {
     required Map<String, _SubLayout> childLayouts,
     required Map<String, Vec2> childOrigins,
     required List<SocketPort> ownSockets,
+    required List<BorderPortPill> borderPills,
     required List<EntrySubRow> entrySubRows,
     required List<WireNoodle> routedWires,
     required double width,
@@ -2083,49 +2633,9 @@ final class SceneLayouter {
       cards: cards,
       sockets: sockets,
       wires: wires,
+      borderPills: borderPills,
       entrySubRows: entrySubRows,
     );
-  }
-
-  double _parallelEntryAlleyWidth(
-    DiagramGraph graph,
-    String parallelId,
-    Map<String, BorderSpec> entryPoints,
-  ) {
-    var maxLabelW = 0.0;
-    for (final port in entryPoints.keys) {
-      final sid = SocketIds.entryPoint(parallelId, port);
-      final label = graph.parallelDefaultEntrySockets.contains(sid)
-          ? '$port ⇥ default'
-          : port;
-      final w = metrics.estimateTextWidth(label, fontSize: 10) + 32;
-      if (w > maxLabelW) maxLabelW = w;
-    }
-    return math.max(
-      maxLabelW,
-      math.max(metrics.entryAlleyMinWidth, 72.0 + entryPoints.length * 12.0),
-    );
-  }
-
-  double _entryAlleyRequiredHeight(
-    Map<String, BorderSpec> entryPorts,
-    List<EntryBranchSpec> entrySubSpecs,
-  ) {
-    if (entryPorts.isEmpty) return 0;
-    final countsByPort = <String, int>{};
-    for (final sub in entrySubSpecs) {
-      countsByPort[sub.portName] = (countsByPort[sub.portName] ?? 0) + 1;
-    }
-    var total = 16.0;
-    for (final port in entryPorts.keys) {
-      final subCount = countsByPort[port] ?? 0;
-      if (subCount > 0) {
-        total += 22.0 + subCount * (metrics.entrySubRowHeight + 6.0) + 12.0;
-      } else {
-        total += metrics.portSpacing + 8.0;
-      }
-    }
-    return total;
   }
 
   double _maxColumnWidth(
@@ -2171,6 +2681,33 @@ final class SceneLayouter {
     return result;
   }
 
+  double? _entryPortTargetBarycenter(
+    String pillOutId,
+    List<EntryBranchSpec> subs,
+    List<GraphEdge> scopeEdges,
+    Map<String, Vec2> positions,
+  ) {
+    if (subs.isEmpty) {
+      return _averageTargetY(pillOutId, scopeEdges, positions);
+    }
+    var sum = 0.0;
+    var count = 0;
+    for (final sub in subs) {
+      final y = _subRowTargetY(sub, positions);
+      if (y != null) {
+        sum += y;
+        count++;
+      }
+    }
+    return count == 0 ? null : sum / count;
+  }
+
+  double? _subRowTargetY(EntryBranchSpec sub, Map<String, Vec2> positions) {
+    final targetId = sub.targetCardId;
+    if (targetId == null) return null;
+    return positions[SocketIds.input(targetId)]?.y;
+  }
+
   double? _averageTargetY(
     String fromSocketId,
     List<GraphEdge> edges,
@@ -2206,12 +2743,16 @@ final class SceneLayouter {
   }
 
   String _borderPortColor(
-    String socketId,
+    String innerSocketId,
+    String outerSocketId,
     List<GraphEdge> edges,
     String portName,
   ) {
     for (final edge in edges) {
-      if (edge.fromSocketId == socketId || edge.toSocketId == socketId) {
+      if (edge.fromSocketId == innerSocketId ||
+          edge.toSocketId == innerSocketId ||
+          edge.fromSocketId == outerSocketId ||
+          edge.toSocketId == outerSocketId) {
         return edge.color;
       }
     }
@@ -2251,13 +2792,19 @@ final class SceneLayouter {
     return socket.translate(dx, dy);
   }
 
+  BorderPortPill _shiftContainerPill(
+    BorderPortPill pill,
+    double rightDelta,
+    double dy,
+  ) => pill.translate(pill.side == .east ? rightDelta : 0.0, dy);
+
   WireNoodle _shiftContainerWire(
     WireNoodle wire,
     String containerId,
     double rightDelta,
     double dy,
   ) {
-    if (rightDelta <= 0.1 || !wire.toSocketId.startsWith('xp:$containerId:')) {
+    if (rightDelta <= 0.1 || !wire.toSocketId.startsWith('xpIn:$containerId:')) {
       return wire.translate(0, dy);
     }
     final shifted = wire.translate(0, dy);
@@ -2276,6 +2823,8 @@ final class SceneLayouter {
       color: shifted.color,
       strokeWidth: shifted.strokeWidth,
       strokeStyle: shifted.strokeStyle,
+      hasArrowhead: shifted.hasArrowhead,
+      tipPullback: shifted.tipPullback,
       label: shifted.label,
       segments: [
         for (var i = 0; i < shifted.segments.length - 1; i++)
@@ -2300,8 +2849,6 @@ final class SceneLayouter {
     }
     return sum / values.length;
   }
-
-  double _snapUp(double value, double grid) => (value / grid).ceil() * grid;
 }
 
 final class _SubLayout {
@@ -2311,6 +2858,7 @@ final class _SubLayout {
   final List<CardBox> cards;
   final List<SocketPort> sockets;
   final List<WireNoodle> wires;
+  final List<BorderPortPill> borderPills;
   final List<EntrySubRow> entrySubRows;
 
   const _SubLayout({
@@ -2320,6 +2868,7 @@ final class _SubLayout {
     required this.cards,
     required this.sockets,
     required this.wires,
+    this.borderPills = const [],
     this.entrySubRows = const [],
   });
 }
@@ -2354,11 +2903,13 @@ final class _CardSections {
 
 final class _GroupSockets {
   final List<SocketPort> ownSockets;
+  final List<BorderPortPill> borderPills;
   final List<EntrySubRow> entrySubRows;
   final Map<String, Vec2> positions;
 
   const _GroupSockets({
     required this.ownSockets,
+    required this.borderPills,
     required this.entrySubRows,
     required this.positions,
   });
@@ -2367,6 +2918,8 @@ final class _GroupSockets {
 final class _PortPlacement {
   final String port;
   final String socketId;
+  final String pillOutId;
+  final String? detailText;
   final double desiredY;
   final String color;
   final int declIndex;
@@ -2375,10 +2928,28 @@ final class _PortPlacement {
   const _PortPlacement({
     required this.port,
     required this.socketId,
+    required this.pillOutId,
+    required this.detailText,
     required this.desiredY,
     required this.color,
     required this.declIndex,
     required this.subs,
+  });
+}
+
+final class _ParallelBorders {
+  final List<SocketPort> sockets;
+  final List<BorderPortPill> pills;
+  final Map<String, Vec2> positions;
+  final Map<String, double> barrierLeftXByExitIn;
+  final Map<String, (double, double)> barrierRangeByExitIn;
+
+  const _ParallelBorders({
+    required this.sockets,
+    required this.pills,
+    required this.positions,
+    required this.barrierLeftXByExitIn,
+    required this.barrierRangeByExitIn,
   });
 }
 

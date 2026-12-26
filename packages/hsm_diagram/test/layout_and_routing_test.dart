@@ -89,24 +89,39 @@ void main() {
       expect(pipeline.regionBands, hasLength(3));
     });
 
-    test('uses barrierPillBar for multi-region exit and diamond for single-region exit', () {
-      final sockets = {for (final s in scene.sockets) s.id: s};
+    test(
+      'mounts synchronizing barrierPillBar directly on East border and diamond for single-region exit',
+      () {
+        final sockets = {for (final s in scene.sockets) s.id: s};
+        final byId = {for (final c in scene.cards) c.id: c};
+        final pipeline = byId['pipeline']!;
 
-      final successExit = sockets['xp:pipeline:success']!;
-      expect(successExit.shape, SocketShape.barrierPillBar);
-      expect(successExit.barHeight, greaterThan(30));
+        final successBar = sockets['xp:pipeline:success']!;
+        expect(successBar.shape, SocketShape.barrierPillBar);
+        expect(successBar.side, SocketSide.east);
+        expect(successBar.barHeight, greaterThan(30));
+        expect(successBar.center.x, closeTo(pipeline.rect.right, 0.01));
 
-      final abortExit = sockets['xp:pipeline:abort']!;
-      expect(abortExit.shape, SocketShape.diamond);
+        final abortExit = sockets['xp:pipeline:abort']!;
+        expect(abortExit.shape, SocketShape.diamond);
 
-      final fastEntry = sockets['ep:pipeline:fast']!;
-      expect(fastEntry.shape, SocketShape.diamond);
-      expect(fastEntry.side, SocketSide.west);
-    });
+        final fastEntry = sockets['ep:pipeline:fast']!;
+        expect(fastEntry.shape, SocketShape.diamond);
+        expect(fastEntry.side, SocketSide.west);
+
+        // Containers entered solely through EntryPoints have no orphan West intake dot.
+        expect(sockets.containsKey('in:session'), isFalse);
+        expect(sockets.containsKey('in:pipeline'), isFalse);
+
+        // Attached border pills exist on session and pipeline.
+        expect(byId['session']!.borderPills, isNotEmpty);
+        expect(pipeline.borderPills, isNotEmpty);
+      },
+    );
 
     test('links compound PSSM border transitions under one chainGroupId', () {
       final readyToExit = scene.wires.firstWhere(
-        (w) => w.toSocketId == 'xp:session:success',
+        (w) => w.toSocketId == 'xpIn:session:success',
       );
       final exitToFast = scene.wires.firstWhere(
         (w) =>
@@ -115,12 +130,12 @@ void main() {
       );
       final fastToCompile = scene.wires.firstWhere(
         (w) =>
-            w.fromSocketId == 'ep:pipeline:fast' &&
+            w.fromSocketId == 'epOut:pipeline:fast' &&
             w.toSocketId == 'in:compileFast',
       );
       final fastToTest = scene.wires.firstWhere(
         (w) =>
-            w.fromSocketId == 'ep:pipeline:fast' &&
+            w.fromSocketId == 'epOut:pipeline:fast' &&
             w.toSocketId == 'in:testFast',
       );
 
@@ -155,6 +170,125 @@ void main() {
         }
       }
     });
+
+    test(
+      'routes idle->pipeline tightly under session and enforces 90-degree initial/history arrivals',
+      () {
+        final byId = {for (final c in scene.cards) c.id: c};
+        final session = byId['session']!;
+        final pipeline = byId['pipeline']!;
+        final fastWire = scene.wires.firstWhere(
+          (w) => w.toSocketId == 'ep:pipeline:fast' && w.fromSocketId.startsWith('out:idle:'),
+        );
+        var maxY = -double.infinity;
+        for (final seg in fastWire.segments) {
+          if (seg.controlBounds.bottom > maxY) maxY = seg.controlBounds.bottom;
+        }
+        // Hugs tightly below session instead of detouring below pipeline.bottom.
+        expect(maxY, greaterThan(session.rect.bottom));
+        expect(maxY, lessThan(pipeline.rect.bottom - 40));
+
+        // Only [*] crowns and upward .local interior anchors carry arrowheads.
+        for (final w in scene.wires) {
+          final expectsArrow =
+              w.toSocketId.startsWith('initPin:') ||
+              w.toSocketId.startsWith('inLocal:');
+          expect(w.hasArrowhead, expectsArrow);
+        }
+
+        // Initial crown arrows arrive strictly vertically (0, 1).
+        final crownWires = [
+          for (final w in scene.wires)
+            if (w.toSocketId.startsWith('initPin:')) w,
+        ];
+        expect(crownWires, isNotEmpty);
+        for (final w in crownWires) {
+          final arrow = buildTrimmedWireArrow(
+            w.segments,
+            tipPullback: w.tipPullback,
+          );
+          final dx = arrow.tip.x - (arrow.wingLeft.x + arrow.wingRight.x) / 2;
+          final dy = arrow.tip.y - (arrow.wingLeft.y + arrow.wingRight.y) / 2;
+          expect(dx.abs(), lessThan(0.05));
+          expect(dy, greaterThan(6.5));
+        }
+
+        // Multi-branch EntryPoint on session keeps [hasWarmCache] first and
+        // [else] strictly last, attached flush to the 1-unit cold pill.
+        final sessionCard = byId['session']!;
+        expect(
+          [for (final s in sessionCard.entrySubRows) s.text],
+          ['[hasWarmCache]', '[else]'],
+        );
+        final coldPill = sessionCard.borderPills.firstWhere(
+          (p) => p.portName == 'cold',
+        );
+        expect(coldPill.isSplitRoot, isTrue);
+        expect(
+          sessionCard.entrySubRows.first.rect.left,
+          closeTo(coldPill.rect.right, 0.01),
+        );
+
+        // West [H] / [H*] incoming noodles are arrowhead-free and tuck
+        // horizontally (+1, 0) into the left border of [H] / [H*].
+        final histDoc = parseHsmYaml(
+          File('test/goldens/04_history_shallow_deep.hsm.yaml')
+              .readAsStringSync(),
+        );
+        final histScene = const SceneLayouter().layout(histDoc);
+        final histWires = [
+          for (final w in histScene.wires)
+            if (w.toSocketId.startsWith('inH:') ||
+                w.toSocketId.startsWith('inHStar:'))
+              w,
+        ];
+        expect(histWires, hasLength(2));
+        for (final w in histWires) {
+          expect(w.hasArrowhead, isFalse);
+          final tEnd = w.segments.last.tangentAt(1.0);
+          expect(tEnd.x, greaterThan(10.0));
+          expect(tEnd.y.abs(), lessThan(0.05));
+        }
+        final playbackCard = histScene.cards.firstWhere(
+          (c) => c.id == 'playback',
+        );
+        expect(
+          playbackCard.borderPills.any(
+            (p) => p.isHistoryDetail && p.detailText == '/ seekSavedFrame',
+          ),
+          isTrue,
+        );
+
+        // 03_fork_and_join splits published (top) vs quarantined (bottom) with
+        // non-crossing intake slots on queued.
+        final fjDoc = parseHsmYaml(
+          File('test/goldens/03_fork_and_join.hsm.yaml').readAsStringSync(),
+        );
+        final fjScene = const SceneLayouter().layout(fjDoc);
+        final fjCards = {for (final c in fjScene.cards) c.id: c};
+        final procRect = fjCards['processing']!.rect;
+        final toQueued = [
+          for (final w in fjScene.wires)
+            if (w.toSocketId == 'in:queued') w,
+        ];
+        expect(toQueued, hasLength(2));
+        final topLoops = [
+          for (final w in toQueued)
+            if (w.segments.any((s) => s.controlBounds.top < procRect.top)) w,
+        ];
+        final botLoops = [
+          for (final w in toQueued)
+            if (w.segments.any((s) => s.controlBounds.bottom > procRect.bottom))
+              w,
+        ];
+        expect(topLoops, hasLength(1));
+        expect(botLoops, hasLength(1));
+        expect(
+          topLoops.single.segments.last.p3.y,
+          lessThan(botLoops.single.segments.last.p3.y),
+        );
+      },
+    );
 
     test('keeps border sockets connected when collapsing composite or parallel cards', () {
       final collapsedScene = const SceneLayouter().layout(
@@ -210,6 +344,14 @@ void main() {
       expect(r.inflate(2), const Rect2D(left: -2, top: -2, width: 24, height: 14));
       expect(r.hashCode, const Rect2D.fromLTRB(0, 0, 20, 10).hashCode);
       expect('$r', contains('20'));
+
+      // Trimmed wire stroke terminates flush at the arrowhead base instead of
+      // extending through the triangle to the tip.
+      final straight = [CubicSegment.line(const Vec2(0, 0), const Vec2(100, 0))];
+      final arrow = buildTrimmedWireArrow(straight, tipPullback: 5.0);
+      expect(arrow.tip.x, closeTo(95.0, 0.2));
+      expect(arrow.strokeSegments.last.p3.x, lessThan(arrow.tip.x - 5.5));
+      expect(arrow.strokeSegments.last.p3.x, greaterThan(arrow.wingLeft.x - 1.0));
     });
 
     test('resolves custom palette colors and empty document layout', () {

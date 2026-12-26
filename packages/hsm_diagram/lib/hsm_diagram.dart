@@ -26,10 +26,18 @@ export 'src/routing/router.dart'
     show CorridorPlan, RouteObstacle, RouteRequest, WireRouter;
 export 'src/routing/tracks.dart'
     show TrackAssignment, TrackInterval, assignTracks;
-export 'src/scene/geometry.dart' show CubicSegment, Rect2D, Vec2;
+export 'src/scene/geometry.dart'
+    show
+        CubicSegment,
+        Rect2D,
+        TrimmedWireArrow,
+        Vec2,
+        buildTrimmedWireArrow,
+        trimSegmentsEnd;
 export 'src/scene/palette.dart' show ScenePalette;
 export 'src/scene/scene.dart'
     show
+        BorderPortPill,
         CardBox,
         EntrySubRow,
         HandlerRow,
@@ -44,4 +52,16 @@ export 'src/scene/scene.dart'
         WireLabel,
         WireNoodle,
         WireStrokeStyle;
+export 'src/scene/vector_icons.dart'
+    show
+        CloseCmd,
+        CubicCmd,
+        LineCmd,
+        MoveCmd,
+        VectorCirclePrimitive,
+        VectorIconKind,
+        VectorPathCmd,
+        VectorPathPrimitive,
+        VectorPrimitive,
+        vectorIconPrimitives;
 export 'src/svg/svg_encoder.dart' show SvgEncoder;

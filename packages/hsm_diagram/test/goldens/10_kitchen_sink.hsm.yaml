@@ -86,7 +86,9 @@ states:
 
   joinAll:
     type: join
-    else: { to: done, action: finalizeAudit }
+    branches:
+      - { guard: auditClean, to: done, action: finalizeAudit }
+    else: { to: done, action: logFallback }
 
   done:
     type: final

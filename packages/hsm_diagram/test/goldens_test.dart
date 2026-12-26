@@ -53,12 +53,40 @@ void main() {
         final scene = const SceneLayouter().layout(doc);
         expect(scene.cards, isNotEmpty);
 
-        // Assert zero overlapping sibling CardBox rects at every depth.
+        // Assert zero overlapping sibling CardBox rects at every depth and
+        // 8px/16px grid snapping on all card origins and dimensions.
         _assertNoOverlappingSiblingCards(doc, scene, name);
+        for (final card in scene.cards) {
+          expect(
+            card.rect.left % 16,
+            closeTo(0, 1e-6),
+            reason: '$name: card "${card.id}" left ${card.rect.left} not 16px-snapped',
+          );
+          expect(
+            card.rect.top % 8,
+            closeTo(0, 1e-6),
+            reason: '$name: card "${card.id}" top ${card.rect.top} not 8px-snapped',
+          );
+          expect(
+            card.rect.width % 16,
+            closeTo(0, 1e-6),
+            reason: '$name: card "${card.id}" width ${card.rect.width} not 16px-snapped',
+          );
+          expect(
+            card.rect.height % 8,
+            closeTo(0, 1e-6),
+            reason: '$name: card "${card.id}" height ${card.rect.height} not 8px-snapped',
+          );
+        }
 
         final svg = const SvgEncoder().encode(scene);
         expect(svg, startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
         expect(svg, endsWith('</svg>\n'));
+        expect(
+          svg,
+          isNot(contains('▼')),
+          reason: '$name SVG should not contain ▼ header chevron prefix',
+        );
 
         // Requirement 1: Never inherit fill="none" on <g>, and every <text>
         // must carry non-empty content, explicit non-none fill, and font-family.

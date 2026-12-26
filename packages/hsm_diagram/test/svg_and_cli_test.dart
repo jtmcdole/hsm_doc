@@ -44,8 +44,11 @@ void main() {
       expect(svg, contains('>internal <'));
       expect(svg, contains('data-chain='));
       expect(svg, contains('stroke-dasharray="3 3"'));
-      expect(svg, contains('◇ check'));
-      expect(svg, contains('✕ blink'));
+      expect(svg, contains('data-icon="choice"'));
+      expect(svg, contains('data-icon="terminate"'));
+      expect(svg, contains('data-icon="afterClock"'));
+      expect(svg, contains('data-icon="entryPlay"'));
+      expect(svg, isNot(contains('▼')));
     });
 
     test('omits grid patterns when showGrid is false', () {
@@ -216,16 +219,23 @@ states:
 ''');
       final scene = const SceneLayouter().layout(doc);
       final svg = const SvgEncoder().encode(scene);
-      expect(svg, contains('● j'));
-      expect(svg, contains('┣ f'));
-      expect(svg, contains('┫ jn'));
-      expect(svg, contains('◉ done'));
-      expect(svg, contains('rx="4.5"')); // barrierPillBar
+      expect(svg, contains('data-icon="junction"'));
+      expect(svg, contains('data-icon="fork"'));
+      expect(svg, contains('data-icon="join"'));
+      expect(svg, contains('data-icon="finish"'));
+      expect(svg, contains('data-icon="parallel"'));
+      expect(svg, contains('data-icon="doRefresh"'));
+      expect(svg, contains('data-icon="exitCross"'));
+      expect(svg, contains('data-icon="deferHourglass"'));
+      expect(svg, contains('rx="4.5"')); // border-mounted barrierPillBar
+      expect(svg, contains('clip-path="url(#card-clip-0)"'));
+      expect(svg, isNot(contains('▼')));
 
       final collapsedSvg = const SvgEncoder().encode(
         const SceneLayouter().layout(doc, collapsedIds: const {'p'}),
       );
-      expect(collapsedSvg, contains('▶ ‖ p'));
+      expect(collapsedSvg, contains('data-icon="parallel"'));
+      expect(collapsedSvg, contains('>p</text>'));
     });
   });
 }

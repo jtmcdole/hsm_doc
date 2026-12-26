@@ -233,6 +233,52 @@ final class CubicSegment {
     return best;
   }
 
+  /// Approximate arc length of this cubic curve.
+  double approximateLength({int samples = 16}) {
+    var total = 0.0;
+    var prev = p0;
+    for (var i = 1; i <= samples; i++) {
+      final next = pointAt(i / samples);
+      total += prev.distanceTo(next);
+      prev = next;
+    }
+    return total;
+  }
+
+  /// Splits this cubic at parameter [t] using de Casteljau's algorithm and
+  /// returns the leading sub-curve covering `[0, t]`.
+  CubicSegment subsegmentBefore(double t) {
+    final p01 = p0.lerp(c1, t);
+    final p12 = c1.lerp(c2, t);
+    final p23 = c2.lerp(p3, t);
+    final p012 = p01.lerp(p12, t);
+    final p123 = p12.lerp(p23, t);
+    final p0123 = p012.lerp(p123, t);
+    return CubicSegment(p0: p0, c1: p01, c2: p012, p3: p0123);
+  }
+
+  /// Finds the parameter `t` in `[0, 1]` whose remaining arc length to [p3]
+  /// equals [trimDistance].
+  double parameterBeforeEnd(double trimDistance, {int samples = 24}) {
+    if (trimDistance <= 0) return 1.0;
+    var acc = 0.0;
+    var prev = p3;
+    var prevT = 1.0;
+    for (var i = samples - 1; i >= 0; i--) {
+      final t = i / samples;
+      final pt = pointAt(t);
+      final step = prev.distanceTo(pt);
+      if (acc + step >= trimDistance && step > 1e-6) {
+        final frac = (trimDistance - acc) / step;
+        return prevT + (t - prevT) * frac;
+      }
+      acc += step;
+      prev = pt;
+      prevT = t;
+    }
+    return 0.0;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is CubicSegment &&
@@ -243,6 +289,89 @@ final class CubicSegment {
 
   @override
   int get hashCode => Object.hash(p0, c1, c2, p3);
+}
+
+/// Geometry of a wire arrowhead plus the trimmed stroke path that terminates
+/// flush at the back (base) of the arrowhead triangle.
+final class TrimmedWireArrow {
+  /// Cubic segments trimmed so the final stroke ends flush at the arrowhead
+  /// base instead of poking through the triangle.
+  final List<CubicSegment> strokeSegments;
+
+  /// Sharp tip point of the arrowhead touching the target socket or pill edge.
+  final Vec2 tip;
+
+  /// Left base wing vertex of the arrowhead polygon.
+  final Vec2 wingLeft;
+
+  /// Right base wing vertex of the arrowhead polygon.
+  final Vec2 wingRight;
+
+  /// Creates a [TrimmedWireArrow].
+  const TrimmedWireArrow({
+    required this.strokeSegments,
+    required this.tip,
+    required this.wingLeft,
+    required this.wingRight,
+  });
+}
+
+/// Computes exact arrowhead polygon vertices and trims [segments] so the wire
+/// stroke stops cleanly at the back (base) of the arrowhead.
+TrimmedWireArrow buildTrimmedWireArrow(
+  List<CubicSegment> segments, {
+  required double tipPullback,
+  double arrowLength = 7.2,
+  double arrowHalfWidth = 3.8,
+}) {
+  final last = segments.last;
+  final rawEnd = last.p3;
+  final tipT = last.parameterBeforeEnd(tipPullback);
+  final tip = tipPullback <= 0 ? rawEnd : last.pointAt(tipT);
+  final rawTangent = last.tangentAt(math.max(0.02, tipT - 0.01));
+  final mag = math.sqrt(
+    rawTangent.x * rawTangent.x + rawTangent.y * rawTangent.y,
+  );
+  final ux = mag > 1e-4 ? rawTangent.x / mag : 1.0;
+  final uy = mag > 1e-4 ? rawTangent.y / mag : 0.0;
+
+  final baseCenter = Vec2(tip.x - ux * arrowLength, tip.y - uy * arrowLength);
+  final px = -uy * arrowHalfWidth;
+  final py = ux * arrowHalfWidth;
+
+  // Overlap stroke into the solid triangle base by 0.6px to avoid subpixel AA
+  // gaps while never poking through the arrowhead tip or sides.
+  final strokeTrim = math.max(0.0, tipPullback + arrowLength - 0.6);
+  final trimmed = trimSegmentsEnd(segments, strokeTrim);
+
+  return TrimmedWireArrow(
+    strokeSegments: trimmed,
+    tip: tip,
+    wingLeft: Vec2(baseCenter.x + px, baseCenter.y + py),
+    wingRight: Vec2(baseCenter.x - px, baseCenter.y - py),
+  );
+}
+
+/// Returns a copy of [segments] shortened from the end by [trimDistance].
+List<CubicSegment> trimSegmentsEnd(
+  List<CubicSegment> segments,
+  double trimDistance,
+) {
+  if (segments.isEmpty || trimDistance <= 0) return segments;
+  var remaining = trimDistance;
+  for (var i = segments.length - 1; i >= 0; i--) {
+    final seg = segments[i];
+    final len = seg.approximateLength();
+    if (len > remaining + 0.5) {
+      final t = seg.parameterBeforeEnd(remaining);
+      return [
+        for (var j = 0; j < i; j++) segments[j],
+        seg.subsegmentBefore(t),
+      ];
+    }
+    remaining -= len;
+  }
+  return [segments.first.subsegmentBefore(0.15)];
 }
 
 bool _segmentIntersectsRect(Vec2 a, Vec2 b, Rect2D rect) {
