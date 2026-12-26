@@ -1,22 +1,64 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:hsm_blueprint_export/hsm_blueprint_export.dart';
 import 'package:hsm_diagram/hsm_diagram.dart';
 
 import '../data/export_service.dart';
+import '../data/gzip_codec.dart';
 import '../data/sample_repository.dart';
+import '../data/studio_storage.dart';
 
 /// Rasterizes a [PositionedScene] into encoded PNG bytes.
 typedef ScenePngRasterizer =
     Future<Uint8List> Function(PositionedScene scene, {required bool showGrid});
 
-/// ViewModel coordinating YAML editing, scene layout, hover chain highlighting,
-/// card collapse state, and SVG/PNG exports for HSM Studio.
+/// Writes plain text to the system clipboard.
+typedef ClipboardWriter = Future<void> Function(String text);
+
+/// Request instructing the YAML editor to jump to a span and animate a fade.
+final class EditorJumpRequest {
+  /// Monotonically increasing sequence number distinguishing repeated jumps.
+  final int sequence;
+
+  /// Zero-based key/header line to scroll near 1/3 from viewport top.
+  final int keyLine;
+
+  /// Zero-based inclusive first line of the animated highlight band.
+  final int startLine;
+
+  /// Zero-based inclusive last line of the animated highlight band.
+  final int endLine;
+
+  /// Character offset where the editor caret should be placed.
+  final int startOffset;
+
+  /// Exclusive end offset of the highlighted token or block.
+  final int endOffset;
+
+  /// Creates an [EditorJumpRequest].
+  const EditorJumpRequest({
+    required this.sequence,
+    required this.keyLine,
+    required this.startLine,
+    required this.endLine,
+    required this.startOffset,
+    required this.endOffset,
+  });
+}
+
+/// ViewModel coordinating YAML editing, HSM 4.0 live semantic & typo linting,
+/// 1:1 editor-to-canvas spotlighting, persistence, and SVG/PNG/share exports.
 final class StudioViewModel extends ChangeNotifier {
   final SampleRepository _samples;
   final FileExportService _exportService;
+  final StudioStorage _storage;
+  final StudioAnalyzer _analyzer;
   final SceneLayouter _layouter;
-  final HsmValidator _validator;
+  final ClipboardWriter _clipboardWriter;
+  final Duration _draftSaveDebounce;
 
   late String _activePresetId;
   late String _yamlSource;
@@ -24,116 +66,271 @@ final class StudioViewModel extends ChangeNotifier {
 
   HsmDocument? _document;
   PositionedScene? _scene;
-  List<Diagnostic> _diagnostics = const [];
-  String? _parseError;
+  SourceSpanIndex _spanIndex = SourceSpanIndex.empty;
+  List<StudioDiagnostic> _diagnostics = const [];
+  bool _showingStaleScene = false;
 
+  LayoutDirection? _directionOverride;
   final Set<String> _collapsedCardIds = {};
-  String? _hoveredWireId;
-  String? _hoveredChainGroupId;
-  String? _selectedCardId;
+
+  String? _caretSourceKey;
+  int _caretAutoPanSeq = 0;
+  String? _hoveredSourceKey;
+  String? _pinnedSourceKey;
+
+  EditorJumpRequest? _pendingJump;
+  int _jumpSeq = 0;
+
   bool _showEditor = true;
   bool _showGrid = true;
+  bool _diagnosticsExpanded = false;
   String? _statusMessage;
+  Timer? _draftTimer;
 
   /// Creates a [StudioViewModel] initialized to the first preset in [samples].
+  ///
+  /// Call [bootstrap] after construction to asynchronously hydrate `#code=`
+  /// share hashes or restore saved `localStorage` drafts.
   StudioViewModel({
     required SampleRepository samples,
     required FileExportService exportService,
+    StudioStorage? storage,
+    StudioAnalyzer analyzer = const StudioAnalyzer(),
     SceneLayouter layouter = const SceneLayouter(),
-    HsmValidator validator = const HsmValidator(),
+    ClipboardWriter? clipboardWriter,
+    Duration draftSaveDebounce = const Duration(milliseconds: 300),
   }) : _samples = samples,
        _exportService = exportService,
+       _storage = storage ?? createStudioStorage(),
+       _analyzer = analyzer,
        _layouter = layouter,
-       _validator = validator {
+       _clipboardWriter = clipboardWriter ?? _defaultClipboardWrite,
+       _draftSaveDebounce = draftSaveDebounce {
     final initial = _samples.listPresets().first;
     _activePresetId = initial.id;
     _yamlSource = initial.yaml;
     _rebuildFromYaml();
   }
 
-  /// Available built-in sample presets.
+  static Future<void> _defaultClipboardWrite(String text) =>
+      Clipboard.setData(ClipboardData(text: text));
+
+  /// Available built-in golden presets.
   List<SamplePreset> get presets => _samples.listPresets();
 
-  /// Currently selected preset identifier.
+  /// Currently selected preset identifier (or `custom` when restored/edited).
   String get activePresetId => _activePresetId;
 
-  /// Current `.hsm.yaml` text shown in the editor.
+  /// Current `.hsm.yaml` source text shown in the editor.
   String get yamlSource => _yamlSource;
 
-  /// Incremented when [yamlSource] changes programmatically (such as loading a
-  /// preset) so the text controller syncs without clobbering user typing.
+  /// Incremented when [yamlSource] changes programmatically (preset switch or
+  /// URL/draft boot) so the editor syncs without clobbering user typing.
   int get editorSyncVersion => _editorSyncVersion;
 
-  /// Latest valid positioned scene, or `null` if no valid YAML has parsed yet.
+  /// Latest valid positioned scene, retained across error-level edits.
   PositionedScene? get scene => _scene;
 
-  /// Semantic validation findings for the latest parsed document.
-  List<Diagnostic> get diagnostics => _diagnostics;
+  /// Current 1:1 YAML source span index.
+  SourceSpanIndex get spanIndex => _spanIndex;
 
-  /// Syntax or schema parse error message, or `null` when YAML parses cleanly.
-  String? get parseError => _parseError;
+  /// All active syntax, schema, HSM 4.0, and symbol-typo diagnostics.
+  List<StudioDiagnostic> get diagnostics => _diagnostics;
+
+  /// Whether any diagnostic has [DiagnosticSeverity.error].
+  bool get hasErrors {
+    for (final d in _diagnostics) {
+      if (d.severity == .error) return true;
+    }
+    return false;
+  }
+
+  /// Number of active error diagnostics.
+  int get errorCount {
+    var count = 0;
+    for (final d in _diagnostics) {
+      if (d.severity == .error) count++;
+    }
+    return count;
+  }
+
+  /// Number of active warning diagnostics.
+  int get warningCount {
+    var count = 0;
+    for (final d in _diagnostics) {
+      if (d.severity == .warning) count++;
+    }
+    return count;
+  }
+
+  /// Whether the canvas is displaying the last valid scene while errors exist.
+  bool get showingStaleScene => _showingStaleScene;
+
+  /// Active layout direction (`lr` or `tb`), honoring toolbar override.
+  LayoutDirection get effectiveDirection =>
+      _directionOverride ?? _document?.direction ?? .lr;
 
   /// State IDs interactively collapsed by the user.
   Set<String> get collapsedCardIds => Set.unmodifiable(_collapsedCardIds);
 
-  /// Currently hovered wire ID, if any.
-  String? get hoveredWireId => _hoveredWireId;
+  /// Caret-tracked `sourceKey` from the YAML editor.
+  String? get caretSourceKey => _caretSourceKey;
 
-  /// Chain group ID shared by all segments of the hovered compound transition.
-  String? get hoveredChainGroupId => _hoveredChainGroupId;
+  /// Sequence counter incremented when editor caret moves to trigger auto-pan.
+  int get caretAutoPanSeq => _caretAutoPanSeq;
 
-  /// Currently selected card ID, if any.
-  String? get selectedCardId => _selectedCardId;
+  /// Canvas pointer-hovered `sourceKey` preview.
+  String? get hoveredSourceKey => _hoveredSourceKey;
 
-  /// Whether the split YAML editor pane is visible.
+  /// Plain-click pinned `sourceKey` selection on the canvas.
+  String? get pinnedSourceKey => _pinnedSourceKey;
+
+  /// Effective 1:1 `sourceKey` currently spotlighted on the canvas.
+  ///
+  /// Pointer hover takes precedence as a live preview and reverts to pinned
+  /// selection or editor caret on mouse exit.
+  String? get activeSpotlightKey =>
+      _hoveredSourceKey ?? _pinnedSourceKey ?? _caretSourceKey;
+
+  /// Most recent Canvas -> Editor or Diagnostics -> Editor jump request.
+  EditorJumpRequest? get pendingJump => _pendingJump;
+
+  /// Whether the left YAML editor pane is visible.
   bool get showEditor => _showEditor;
 
   /// Whether the Blender dark background grid is rendered.
   bool get showGrid => _showGrid;
 
-  /// Short transient feedback message (for example, after export).
+  /// Whether the bottom diagnostics drawer is expanded.
+  bool get diagnosticsExpanded => _diagnosticsExpanded;
+
+  /// Short transient feedback message shown in the status bar.
   String? get statusMessage => _statusMessage;
 
-  /// Loads the preset with [presetId], resetting collapse and selection state.
+  /// Hydrates initial content from `#code=` share hash -> `localStorage` draft
+  /// -> default preset (`DeploymentWorkflow`).
+  Future<void> bootstrap() async {
+    final hash = _storage.readUrlHash();
+    if (hash != null && hash.isNotEmpty) {
+      final decoded = await decodeShareFragment(hash);
+      if (decoded != null && decoded.trim().isNotEmpty) {
+        _loadProgrammaticSource(
+          decoded,
+          presetId: _matchPresetId(decoded),
+          status: 'Loaded statechart from share link',
+        );
+        return;
+      }
+    }
+
+    final draft = _storage.readDraft();
+    if (draft != null && draft.trim().isNotEmpty) {
+      _loadProgrammaticSource(
+        draft,
+        presetId: _matchPresetId(draft),
+        status: 'Restored saved draft',
+      );
+    }
+  }
+
+  /// Loads the preset with [presetId], resetting collapse and direction state.
   void selectPreset(String presetId) {
     final preset = _samples.findById(presetId);
-    _activePresetId = preset.id;
-    _yamlSource = preset.yaml;
-    _editorSyncVersion++;
-    _collapsedCardIds.clear();
-    _selectedCardId = null;
-    _hoveredWireId = null;
-    _hoveredChainGroupId = null;
-    _statusMessage = 'Loaded ${preset.name}';
-    _rebuildFromYaml();
+    _directionOverride = null;
+    _loadProgrammaticSource(
+      preset.yaml,
+      presetId: preset.id,
+      status: 'Loaded ${preset.name}',
+    );
+    _storage.writeDraft(_yamlSource);
+  }
+
+  /// Sets live layout direction override (`lr` or `tb`) and re-layouts.
+  void setDirection(LayoutDirection direction) {
+    if (effectiveDirection == direction) return;
+    _directionOverride = direction;
+    final doc = _document;
+    if (doc != null && !hasErrors) {
+      _scene = _layouter.layout(
+        doc,
+        collapsedIds: _collapsedCardIds,
+        direction: _directionOverride,
+      );
+    }
+    _statusMessage = 'Layout direction: ${direction.name.toUpperCase()}';
     notifyListeners();
   }
 
-  /// Parses, validates, and lays out updated [source] text from the editor.
+  /// Parses, compiles against HSM 4.0, lints, and updates the scene for
+  /// [source], debounce-persisting edits to local storage.
   void updateYaml(String source) {
     if (source == _yamlSource) return;
     _yamlSource = source;
     _statusMessage = null;
     _rebuildFromYaml();
+    _scheduleDraftSave();
     notifyListeners();
   }
 
-  /// Updates wire hover state, lighting up the entire [WireNoodle.chainGroupId].
-  void setHoveredWire(WireNoodle? wire) {
-    final nextWireId = wire?.id;
-    final nextChainId = wire?.chainGroupId;
-    if (nextWireId == _hoveredWireId && nextChainId == _hoveredChainGroupId) {
-      return;
+  /// Updates the active spotlight from the editor's current caret position.
+  void updateCaretOffset(int offset, {int? line}) {
+    final nextKey = _spanIndex.sourceKeyAtOffset(offset, line: line);
+    final changed = nextKey != _caretSourceKey || _pinnedSourceKey != null;
+    _pinnedSourceKey = null;
+    if (nextKey != _caretSourceKey) {
+      _caretSourceKey = nextKey;
+      if (nextKey != null) _caretAutoPanSeq++;
     }
-    _hoveredWireId = nextWireId;
-    _hoveredChainGroupId = nextChainId;
+    if (changed) notifyListeners();
+  }
+
+  /// Previews spotlight for canvas pointer hover (`null` on pointer exit).
+  void setHoveredSourceKey(String? sourceKey) {
+    if (_hoveredSourceKey == sourceKey) return;
+    _hoveredSourceKey = sourceKey;
     notifyListeners();
   }
 
-  /// Selects or clears the active card [cardId].
-  void selectCard(String? cardId) {
-    if (_selectedCardId == cardId) return;
-    _selectedCardId = cardId;
+  /// Pins selection on plain single click (or clears when `null`).
+  void pinSelection(String? sourceKey) {
+    if (_pinnedSourceKey == sourceKey) return;
+    _pinnedSourceKey = sourceKey;
+    notifyListeners();
+  }
+
+  /// Jumps the editor to [sourceKey], placing the caret and triggering the
+  /// highlight-fade animation.
+  void jumpToSourceKey(String sourceKey) {
+    final span = _spanIndex.lookup(sourceKey);
+    if (span == null) return;
+    _pinnedSourceKey = null;
+    _caretSourceKey = sourceKey;
+    _pendingJump = EditorJumpRequest(
+      sequence: ++_jumpSeq,
+      keyLine: span.keyLine,
+      startLine: span.startLine,
+      endLine: span.endLine,
+      startOffset: span.startOffset,
+      endOffset: span.endOffset,
+    );
+    notifyListeners();
+  }
+
+  /// Jumps the editor straight to a diagnostic token's exact line and offset.
+  void jumpToDiagnostic(StudioDiagnostic diag) {
+    _pinnedSourceKey = null;
+    if (diag.sourceKey case final key?) {
+      _caretSourceKey = key;
+      _caretAutoPanSeq++;
+    }
+    _pendingJump = EditorJumpRequest(
+      sequence: ++_jumpSeq,
+      keyLine: diag.line,
+      startLine: diag.line,
+      endLine: diag.line,
+      startOffset: diag.startOffset,
+      endOffset: diag.endOffset,
+    );
     notifyListeners();
   }
 
@@ -144,13 +341,16 @@ final class StudioViewModel extends ChangeNotifier {
     if (!_collapsedCardIds.remove(cardId)) {
       _collapsedCardIds.add(cardId);
     }
-    _hoveredWireId = null;
-    _hoveredChainGroupId = null;
-    _scene = _layouter.layout(doc, collapsedIds: _collapsedCardIds);
+    _hoveredSourceKey = null;
+    _scene = _layouter.layout(
+      doc,
+      collapsedIds: _collapsedCardIds,
+      direction: _directionOverride,
+    );
     notifyListeners();
   }
 
-  /// Shows or hides the YAML editor panel.
+  /// Shows or hides the left YAML editor pane.
   void toggleEditor() {
     _showEditor = !_showEditor;
     notifyListeners();
@@ -162,7 +362,33 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Encodes the active scene as standalone SVG and initiates download.
+  /// Expands or collapses the bottom diagnostics drawer.
+  void toggleDiagnosticsDrawer() {
+    _diagnosticsExpanded = !_diagnosticsExpanded;
+    notifyListeners();
+  }
+
+  /// Compresses current YAML into a `#code=` share link and copies it.
+  Future<String> copyShareLink() async {
+    final fragment = await encodeShareFragment(_yamlSource);
+    final url = _storage.buildShareUrl(fragment);
+    await _clipboardWriter(url);
+    _statusMessage = 'Copied share link (${fragment.length} chars)';
+    notifyListeners();
+    return url;
+  }
+
+  /// Copies the current scene's standalone SVG markup to the clipboard.
+  Future<void> copySvg() async {
+    final current = _scene;
+    if (current == null) return;
+    final svg = SvgEncoder(showGrid: _showGrid).encode(current);
+    await _clipboardWriter(svg);
+    _statusMessage = 'Copied SVG to clipboard (${svg.length} chars)';
+    notifyListeners();
+  }
+
+  /// Encodes the active scene as standalone SVG and triggers file download.
   Future<void> exportSvg() async {
     final current = _scene;
     if (current == null) return;
@@ -173,11 +399,11 @@ final class StudioViewModel extends ChangeNotifier {
       bytes: Uint8List.fromList(utf8.encode(svg)),
       mimeType: 'image/svg+xml;charset=utf-8',
     );
-    _statusMessage = 'Exported $filename';
+    _statusMessage = 'Downloaded $filename';
     notifyListeners();
   }
 
-  /// Rasterizes the active scene via [rasterizer] and downloads a PNG image.
+  /// Rasterizes the active scene via [rasterizer] and triggers PNG download.
   Future<void> exportPng(ScenePngRasterizer rasterizer) async {
     final current = _scene;
     if (current == null) return;
@@ -188,20 +414,63 @@ final class StudioViewModel extends ChangeNotifier {
       bytes: bytes,
       mimeType: 'image/png',
     );
-    _statusMessage = 'Exported $filename (${bytes.lengthInBytes} bytes)';
+    _statusMessage = 'Downloaded $filename (${bytes.lengthInBytes} bytes)';
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _draftTimer?.cancel();
+    super.dispose();
+  }
+
+  void _loadProgrammaticSource(
+    String yaml, {
+    required String presetId,
+    required String status,
+  }) {
+    _activePresetId = presetId;
+    _yamlSource = yaml;
+    _editorSyncVersion++;
+    _collapsedCardIds.clear();
+    _hoveredSourceKey = null;
+    _pinnedSourceKey = null;
+    _caretSourceKey = null;
+    _statusMessage = status;
+    _rebuildFromYaml();
     notifyListeners();
   }
 
   void _rebuildFromYaml() {
-    try {
-      final doc = parseHsmYaml(_yamlSource);
-      _document = doc;
-      _parseError = null;
-      _diagnostics = _validator.validate(doc);
-      _scene = _layouter.layout(doc, collapsedIds: _collapsedCardIds);
-    } on HsmParseException catch (error) {
-      _parseError = error.formattedMessage;
+    final analysis = _analyzer.analyze(_yamlSource);
+    _spanIndex = analysis.spanIndex;
+    _diagnostics = analysis.diagnostics;
+
+    if (analysis.document != null && !analysis.hasErrors) {
+      _document = analysis.document;
+      _showingStaleScene = false;
+      _scene = _layouter.layout(
+        analysis.document!,
+        collapsedIds: _collapsedCardIds,
+        direction: _directionOverride,
+      );
+    } else {
+      _showingStaleScene = _scene != null;
     }
+  }
+
+  void _scheduleDraftSave() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(_draftSaveDebounce, () {
+      _storage.writeDraft(_yamlSource);
+    });
+  }
+
+  String _matchPresetId(String yaml) {
+    for (final preset in _samples.listPresets()) {
+      if (preset.yaml.trim() == yaml.trim()) return preset.id;
+    }
+    return _samples.listPresets().first.id;
   }
 
   String _safeFileBase(String? rawTitle) {

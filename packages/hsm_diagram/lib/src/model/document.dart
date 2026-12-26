@@ -112,6 +112,15 @@ final class HsmDocument {
   /// Optional display name of the state machine.
   final String? machine;
 
+  /// Optional exhaustive list of declared event names for lint validation.
+  final List<String>? events;
+
+  /// Optional exhaustive list of declared guard names for lint validation.
+  final List<String>? guards;
+
+  /// Optional exhaustive list of declared action names for lint validation.
+  final List<String>? actions;
+
   /// Primary layout progression axis (`lr` default, or `tb` / `td` vertical).
   @LayoutDirectionConverter()
   final LayoutDirection direction;
@@ -161,6 +170,9 @@ final class HsmDocument {
   /// Creates an [HsmDocument].
   const HsmDocument({
     this.machine,
+    this.events,
+    this.guards,
+    this.actions,
     this.direction = .lr,
     this.color,
     this.initial,

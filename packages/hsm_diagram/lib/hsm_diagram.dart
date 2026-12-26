@@ -22,6 +22,13 @@ export 'src/model/document.dart'
         StateNode,
         TransitionSpec;
 export 'src/model/parser.dart' show HsmParseException, parseHsmYaml;
+export 'src/model/source_span_index.dart'
+    show
+        SourceKeys,
+        SourceSpanIndex,
+        SourceSpanRange,
+        SymbolNamespace,
+        SymbolOccurrence;
 export 'src/model/validator.dart'
     show Diagnostic, DiagnosticSeverity, HsmValidator;
 export 'src/routing/router.dart'

@@ -13,6 +13,9 @@ HsmDocument _$HsmDocumentFromJson(
     json,
     allowedKeys: const [
       'machine',
+      'events',
+      'guards',
+      'actions',
       'direction',
       'color',
       'initial',
@@ -30,6 +33,18 @@ HsmDocument _$HsmDocumentFromJson(
   );
   final val = HsmDocument(
     machine: $checkedConvert('machine', (v) => v as String?),
+    events: $checkedConvert(
+      'events',
+      (v) => (v as List<dynamic>?)?.map((e) => e as String).toList(),
+    ),
+    guards: $checkedConvert(
+      'guards',
+      (v) => (v as List<dynamic>?)?.map((e) => e as String).toList(),
+    ),
+    actions: $checkedConvert(
+      'actions',
+      (v) => (v as List<dynamic>?)?.map((e) => e as String).toList(),
+    ),
     direction: $checkedConvert(
       'direction',
       (v) => v == null
@@ -75,6 +90,9 @@ HsmDocument _$HsmDocumentFromJson(
 Map<String, dynamic> _$HsmDocumentToJson(HsmDocument instance) =>
     <String, dynamic>{
       'machine': instance.machine,
+      'events': instance.events,
+      'guards': instance.guards,
+      'actions': instance.actions,
       'direction': const LayoutDirectionConverter().toJson(instance.direction),
       'color': instance.color,
       'initial': instance.initial,

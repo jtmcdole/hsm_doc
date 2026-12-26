@@ -2,10 +2,16 @@
 /// `hsm_diagram` ASTs, `.hsm.yaml` text, positioned scenes, and SVG diagrams.
 library;
 
+export 'src/blueprint_compiler.dart'
+    show HsmBlueprintCompiler, parseHsmDuration;
 export 'src/exporter.dart'
     show
         BlueprintExportOptions,
         BlueprintExporter,
         PortMachineBlueprintExportX,
         formatDuration;
+export 'src/studio_analyzer.dart' show StudioAnalyzer;
+export 'src/studio_diagnostic.dart'
+    show StudioAnalysisResult, StudioDiagnostic;
+export 'src/symbol_linter.dart' show HsmSymbolLinter, editDistance;
 export 'src/yaml_writer.dart' show writeHsmYaml;

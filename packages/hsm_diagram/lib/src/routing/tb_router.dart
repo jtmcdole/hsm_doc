@@ -943,17 +943,13 @@ final class TbWireRouter {
     required List<RouteObstacle> obstacles,
   }) {
     final obsById = {for (final o in obstacles) o.cardId: o};
-    final byCard = <String, List<RouteRequest>>{};
     final out = <String, double>{};
-    for (final req in requests) {
-      final route = plan._routes[req.id];
-      if (route == null || route.kind == .direct) continue;
-      if (route.kind == .eastCorridor && !route.needsBottomExit) {
-        out[req.id] = contentRight + (plan._eastOffsetById[req.id] ?? 24.0);
-        continue;
-      }
-      (byCard[req.fromCardId] ??= []).add(req);
-    }
+    final byCard = _groupSideDepartureRequests(
+      plan: plan,
+      requests: requests,
+      contentRight: contentRight,
+      directEastOut: out,
+    );
     for (final MapEntry(key: cardId, value: list) in byCard.entries) {
       final obs = obsById[cardId];
       // Lower East sockets peel off innermost (closest to card) to avoid
@@ -969,6 +965,26 @@ final class TbWireRouter {
       }
     }
     return out;
+  }
+
+  Map<String, List<RouteRequest>> _groupSideDepartureRequests({
+    required TbCorridorPlan plan,
+    required List<RouteRequest> requests,
+    required double contentRight,
+    required Map<String, double> directEastOut,
+  }) {
+    final grouped = <String, List<RouteRequest>>{};
+    for (final req in requests) {
+      final route = plan._routes[req.id];
+      if (route == null || route.kind == .direct) continue;
+      if (route.kind == .eastCorridor && !route.needsBottomExit) {
+        directEastOut[req.id] =
+            contentRight + (plan._eastOffsetById[req.id] ?? 24.0);
+        continue;
+      }
+      (grouped[req.fromCardId] ??= []).add(req);
+    }
+    return grouped;
   }
 
   Map<String, double> _computeApproachDstXs({
@@ -1435,6 +1451,7 @@ final class TbWireRouter {
           hasArrowhead: draft.hasArrowhead,
           tipPullback: draft.tipPullback,
           label: label,
+          sourceKey: draft.req.sourceKey,
           segments: segments,
           strokeRuns: runs,
         ),

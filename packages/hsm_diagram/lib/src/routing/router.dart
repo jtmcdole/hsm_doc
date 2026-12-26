@@ -68,6 +68,9 @@ final class RouteRequest {
   /// Optional pill label text placed along the wire.
   final String? labelText;
 
+  /// Canonical 1:1 YAML source key for this single wire segment.
+  final String? sourceKey;
+
   /// Creates a [RouteRequest].
   const RouteRequest({
     required this.id,
@@ -89,6 +92,7 @@ final class RouteRequest {
     this.isDownwardLocal = false,
     this.isUpwardLocal = false,
     this.labelText,
+    this.sourceKey,
   });
 
   /// Whether this wire terminates at a West-border `[H]` or `[H*]` socket.
@@ -1364,6 +1368,7 @@ final class WireRouter {
           hasArrowhead: draft.hasArrowhead,
           tipPullback: draft.tipPullback,
           label: label,
+          sourceKey: draft.req.sourceKey,
           segments: segments,
           strokeRuns: strokeRuns,
         ),

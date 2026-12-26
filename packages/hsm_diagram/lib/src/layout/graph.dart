@@ -1,4 +1,5 @@
 import '../model/document.dart';
+import '../model/source_span_index.dart';
 import '../model/validator.dart';
 import '../scene/palette.dart';
 import '../scene/scene.dart';
@@ -37,6 +38,9 @@ final class HandlerSpec {
   /// Accent color for the outgoing socket.
   final String color;
 
+  /// Canonical 1:1 YAML source key for this handler row.
+  final String? sourceKey;
+
   /// Creates a [HandlerSpec].
   const HandlerSpec({
     required this.trigger,
@@ -48,6 +52,7 @@ final class HandlerSpec {
     this.guard,
     this.action,
     this.socketId,
+    this.sourceKey,
   });
 }
 
@@ -78,6 +83,9 @@ final class EntryBranchSpec {
   /// Whether this branch passes directly through to a same-owner `ExitPoint`.
   final bool isPassThrough;
 
+  /// Canonical 1:1 YAML source key for this entry branch (`...#entryPoint:<p>#<i>`).
+  final String? sourceKey;
+
   /// Creates an [EntryBranchSpec].
   const EntryBranchSpec({
     required this.portName,
@@ -88,6 +96,7 @@ final class EntryBranchSpec {
     required this.color,
     this.targetCardId,
     this.isPassThrough = false,
+    this.sourceKey,
   });
 }
 
@@ -143,6 +152,9 @@ final class GraphEdge {
   /// Whether this edge targets a synchronized parallel `ExitPoint` barrier.
   final bool targetsBarrier;
 
+  /// Canonical 1:1 YAML source key of the single declaration emitting this edge.
+  final String? sourceKey;
+
   /// Creates a [GraphEdge].
   const GraphEdge({
     required this.id,
@@ -160,6 +172,7 @@ final class GraphEdge {
     this.isDownwardLocal = false,
     this.isUpwardLocal = false,
     this.targetsBarrier = false,
+    this.sourceKey,
   });
 }
 
@@ -176,6 +189,9 @@ final class DiagramGraph {
 
   /// Parent state ID (or [rootContainerId]) for every visible state.
   final Map<String, String> parentById;
+
+  /// Slash-separated qualified YAML path for every state ID.
+  final Map<String, String> qualifiedPathByStateId;
 
   /// Nesting depth (`0` for top-level states) for every visible state.
   final Map<String, int> depthById;
@@ -240,6 +256,7 @@ final class DiagramGraph {
     required this.document,
     required this.nodesById,
     required this.parentById,
+    required this.qualifiedPathByStateId,
     required this.depthById,
     required this.childrenByContainer,
     required this.collapsedIds,
@@ -265,6 +282,10 @@ final class DiagramGraph {
     HsmDocument document, {
     Set<String> collapsedOverrides = const {},
   }) => _GraphBuilder(document, collapsedOverrides).build();
+
+  /// Returns the slash-separated qualified YAML path for [stateId].
+  String qualifiedPathOf(String stateId) =>
+      qualifiedPathByStateId[stateId] ?? stateId;
 
   /// Returns all edges routed within [containerId].
   List<GraphEdge> edgesInScope(String containerId) => [
@@ -383,6 +404,7 @@ final class _GraphBuilder {
 
   final Map<String, StateNode> _allNodes = {};
   final Map<String, String?> _allParents = {};
+  final Map<String, String> _qualifiedPaths = {};
   final Map<String, StateNode> _visibleNodes = {};
   final Map<String, String> _visibleParents = {};
   final Map<String, int> _depthById = {};
@@ -410,7 +432,7 @@ final class _GraphBuilder {
         ? _document.regions
         : _document.states;
 
-    _indexAll(rootChildren, null);
+    _indexAll(rootChildren, null, null);
     _indexVisible(rootChildren, rootContainerId, 0);
     _extractRootMarkers();
 
@@ -429,6 +451,7 @@ final class _GraphBuilder {
       document: _document,
       nodesById: _visibleNodes,
       parentById: _visibleParents,
+      qualifiedPathByStateId: _qualifiedPaths,
       depthById: _depthById,
       childrenByContainer: _childrenByContainer,
       collapsedIds: _collapsedIds,
@@ -448,13 +471,21 @@ final class _GraphBuilder {
     );
   }
 
-  void _indexAll(Map<String, StateNode> children, String? parentId) {
+  void _indexAll(
+    Map<String, StateNode> children,
+    String? parentId,
+    String? parentPath,
+  ) {
     for (final MapEntry(:key, :value) in children.entries) {
+      final path = parentPath == null ? key : '$parentPath/$key';
       _allNodes.putIfAbsent(key, () => value);
       _allParents.putIfAbsent(key, () => parentId);
-      _indexAll(value.childMap, key);
+      _qualifiedPaths.putIfAbsent(key, () => path);
+      _indexAll(value.childMap, key, path);
     }
   }
+
+  String _pathOf(String stateId) => _qualifiedPaths[stateId] ?? stateId;
 
   void _indexVisible(
     Map<String, StateNode> children,
@@ -500,6 +531,7 @@ final class _GraphBuilder {
           color: ScenePalette.wireInitial,
           label: _formatLabel(null, _document.initialAction),
           isStartMarker: true,
+          sourceKey: SourceKeys.lifecycle(SourceKeys.rootPath, 'initial'),
         );
       }
     }
@@ -534,6 +566,7 @@ final class _GraphBuilder {
           color: ScenePalette.wireInitial,
           label: _formatLabel(null, node.initialAction),
           isStartMarker: true,
+          sourceKey: SourceKeys.lifecycle(_pathOf(id), 'initial'),
         );
       }
     }
@@ -542,12 +575,14 @@ final class _GraphBuilder {
       node.shallowHistoryDefault,
       SocketIds.inputHistoryShallow(id),
       SocketIds.historyShallowOut(id),
+      sourceKey: SourceKeys.shallowHistoryDefault(_pathOf(id)),
     );
     _extractHistoryDefaultWire(
       id,
       node.deepHistoryDefault,
       SocketIds.inputHistoryDeep(id),
       SocketIds.historyDeepOut(id),
+      sourceKey: SourceKeys.deepHistoryDefault(_pathOf(id)),
     );
   }
 
@@ -555,8 +590,9 @@ final class _GraphBuilder {
     String containerId,
     HistoryDefaultSpec? spec,
     String historySocketId,
-    String fromSocket,
-  ) {
+    String fromSocket, {
+    required String sourceKey,
+  }) {
     if (spec == null) return;
     if (_formatLabel(null, spec.action) case final detail?) {
       _historyDetails[historySocketId] = detail;
@@ -575,6 +611,7 @@ final class _GraphBuilder {
       color: ScenePalette.wireCompletion,
       label: null,
       strokeStyle: .historyDotted,
+      sourceKey: sourceKey,
     );
   }
 
@@ -596,7 +633,14 @@ final class _GraphBuilder {
     final pillOutSocket = SocketIds.entryPillOut(ownerId, port);
 
     if (spec.isDefaultEntry) {
-      _handleDefaultEntry(ownerId, node, portSocket, pillOutSocket, isParallel);
+      _handleDefaultEntry(
+        ownerId,
+        node,
+        port,
+        portSocket,
+        pillOutSocket,
+        isParallel,
+      );
       return;
     }
 
@@ -621,7 +665,9 @@ final class _GraphBuilder {
       }
     }
 
-    for (final branch in spec.branches) {
+    final ownerPath = _pathOf(ownerId);
+    for (var i = 0; i < spec.branches.length; i++) {
+      final branch = spec.branches[i];
       _emitResolvedTransition(
         sourceId: ownerId,
         fromSocketId: pillOutSocket,
@@ -632,6 +678,11 @@ final class _GraphBuilder {
         semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
         isBorderChain: true,
         strokeStyle: .solid,
+        sourceKey: SourceKeys.entryPoint(
+          ownerPath,
+          port,
+          branchIndex: isSingle ? null : i,
+        ),
       );
     }
   }
@@ -639,6 +690,7 @@ final class _GraphBuilder {
   void _handleDefaultEntry(
     String ownerId,
     StateNode node,
+    String port,
     String portSocket,
     String pillOutSocket,
     bool isParallel,
@@ -656,6 +708,7 @@ final class _GraphBuilder {
           toCardId: target,
           color: ScenePalette.wireBorder,
           strokeStyle: .localDashed,
+          sourceKey: SourceKeys.entryPoint(_pathOf(ownerId), port),
         );
       }
     }
@@ -668,18 +721,25 @@ final class _GraphBuilder {
     List<TransitionSpec> branches,
   ) {
     final subRows = _entrySubRowsByOwner[ownerId] ??= [];
+    final ownerPath = _pathOf(ownerId);
     // Preserve strict YAML declaration order while keeping any unguarded /
-    // [else] branch strictly last at the bottom of the attached split-pill.
-    final ordered = <TransitionSpec>[
-      for (final b in branches)
-        if (b.guard != null) b,
-      for (final b in branches)
-        if (b.guard == null) b,
+    // [else] branch strictly last at the bottom of the attached split-pill,
+    // retaining original YAML branch indices for 1:1 sourceKey mapping.
+    final ordered = <(int origIdx, TransitionSpec branch)>[
+      for (var i = 0; i < branches.length; i++)
+        if (branches[i].guard != null) (i, branches[i]),
+      for (var i = 0; i < branches.length; i++)
+        if (branches[i].guard == null) (i, branches[i]),
     ];
-    final hasGuard = ordered.first.guard != null;
+    final hasGuard = ordered.first.$2.guard != null;
 
     for (var i = 0; i < ordered.length; i++) {
-      final branch = ordered[i];
+      final (origIdx, branch) = ordered[i];
+      final branchKey = SourceKeys.entryPoint(
+        ownerPath,
+        port,
+        branchIndex: origIdx,
+      );
       final text = _entrySubRowText(branch, ordered.length, hasGuard);
       final inSock = SocketIds.entryBranchIn(ownerId, port, i);
       final outSock = SocketIds.entryBranchOut(ownerId, port, i);
@@ -701,6 +761,7 @@ final class _GraphBuilder {
           color: color,
           targetCardId: resolvedTarget,
           isPassThrough: branch.exit != null,
+          sourceKey: branchKey,
         ),
       );
 
@@ -714,6 +775,7 @@ final class _GraphBuilder {
         semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
         isBorderChain: true,
         strokeStyle: .solid,
+        sourceKey: branchKey,
       );
     }
   }
@@ -730,10 +792,13 @@ final class _GraphBuilder {
   }
 
   void _extractExitPointBranches(String ownerId, StateNode node) {
+    final ownerPath = _pathOf(ownerId);
     for (final MapEntry(key: port, value: spec) in node.exitPoints.entries) {
       if (spec.isDefaultEntry) continue;
       final fromSocket = SocketIds.exitPoint(ownerId, port);
-      for (final branch in spec.branches) {
+      final multi = spec.branches.length > 1;
+      for (var i = 0; i < spec.branches.length; i++) {
+        final branch = spec.branches[i];
         _emitResolvedTransition(
           sourceId: ownerId,
           fromSocketId: fromSocket,
@@ -744,44 +809,77 @@ final class _GraphBuilder {
           semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
           isBorderChain: true,
           strokeStyle: .solid,
+          sourceKey: SourceKeys.exitPoint(
+            ownerPath,
+            port,
+            branchIndex: multi ? i : null,
+          ),
         );
       }
     }
   }
 
   void _extractStateHandlers(String stateId, StateNode node) {
+    final statePath = _pathOf(stateId);
     // Preserve developer YAML declaration order across on / after / completion.
     for (final MapEntry(key: event, value: branches) in node.on.entries) {
-      for (final branch in branches) {
+      final multi = branches.length > 1;
+      for (var i = 0; i < branches.length; i++) {
+        final branch = branches[i];
         _addSingleHandler(
           stateId: stateId,
           trigger: event,
           transition: branch,
           semanticHint: '$event ${branch.to ?? branch.exit ?? ''}',
+          sourceKey: SourceKeys.onEvent(
+            statePath,
+            event,
+            branchIndex: multi ? i : null,
+          ),
         );
       }
     }
+    final afterCounts = <String, int>{};
     for (final after in node.after) {
+      afterCounts[after.duration] = (afterCounts[after.duration] ?? 0) + 1;
+    }
+    final afterSeen = <String, int>{};
+    for (final after in node.after) {
+      final idx = afterSeen[after.duration] ?? 0;
+      afterSeen[after.duration] = idx + 1;
+      final multi = (afterCounts[after.duration] ?? 0) > 1;
       _addSingleHandler(
         stateId: stateId,
         trigger: after.duration,
         transition: after.transition,
         isAfter: true,
         semanticHint: after.transition.to ?? after.transition.exit ?? '',
+        sourceKey: SourceKeys.after(
+          statePath,
+          after.duration,
+          branchIndex: multi ? idx : null,
+        ),
       );
     }
-    for (final comp in node.completion) {
+    final multiComp = node.completion.length > 1;
+    for (var i = 0; i < node.completion.length; i++) {
+      final comp = node.completion[i];
       _addSingleHandler(
         stateId: stateId,
         trigger: 'completion',
         transition: comp,
         isCompletion: true,
         semanticHint: comp.to ?? comp.exit ?? '',
+        sourceKey: SourceKeys.completion(
+          statePath,
+          branchIndex: multiComp ? i : null,
+        ),
       );
     }
   }
 
   void _extractPseudostateBranches(String stateId, StateNode node) {
+    final statePath = _pathOf(stateId);
     for (var i = 0; i < node.branches.length; i++) {
       final branch = node.branches[i];
       _addSingleHandler(
@@ -790,6 +888,7 @@ final class _GraphBuilder {
         transition: branch,
         semanticHint: branch.to ?? branch.exit ?? '',
         forceSolidStroke: true,
+        sourceKey: SourceKeys.branch(statePath, i),
       );
     }
     if (node.elseBranch case final fallback?) {
@@ -799,6 +898,7 @@ final class _GraphBuilder {
         transition: fallback,
         semanticHint: fallback.to ?? fallback.exit ?? '',
         forceSolidStroke: true,
+        sourceKey: SourceKeys.elseBranch(statePath),
       );
     }
     for (var i = 0; i < node.targets.length; i++) {
@@ -809,6 +909,7 @@ final class _GraphBuilder {
         transition: target,
         semanticHint: target.to ?? '',
         forceSolidStroke: true,
+        sourceKey: SourceKeys.branch(statePath, i),
       );
     }
   }
@@ -821,6 +922,7 @@ final class _GraphBuilder {
     bool isCompletion = false,
     bool forceSolidStroke = false,
     String? semanticHint,
+    String? sourceKey,
   }) {
     final handlers = _handlersByState[stateId]!;
     final isHistory = transition.history != .none;
@@ -843,6 +945,7 @@ final class _GraphBuilder {
           isAfter: isAfter,
           kind: transition.kind,
           color: color,
+          sourceKey: sourceKey,
         ),
       );
       return;
@@ -878,6 +981,7 @@ final class _GraphBuilder {
         kind: forceSolidStroke ? .external : transition.kind,
         socketId: socketId,
         color: color,
+        sourceKey: sourceKey,
       ),
     );
 
@@ -894,6 +998,7 @@ final class _GraphBuilder {
       isBorderChain: isBorderTarget,
       isDownwardLocal: isDownwardLocal,
       strokeStyle: strokeStyle,
+      sourceKey: sourceKey,
     );
   }
 
@@ -919,6 +1024,7 @@ final class _GraphBuilder {
     bool isCompletion = false,
     bool isBorderChain = false,
     bool isDownwardLocal = false,
+    String? sourceKey,
   }) {
     if (transition.isInternal) return;
 
@@ -959,6 +1065,7 @@ final class _GraphBuilder {
       strokeStyle: transition.history != .none ? .historyDotted : strokeStyle,
       isDownwardLocal: isDownwardLocal,
       isUpwardLocal: isUpwardLocal,
+      sourceKey: sourceKey,
     );
   }
 
@@ -1103,6 +1210,7 @@ final class _GraphBuilder {
     bool isEntrySubStub = false,
     bool isDownwardLocal = false,
     bool isUpwardLocal = false,
+    String? sourceKey,
   }) {
     if (toSocketId.startsWith('in:')) {
       _westIntakeCounts[toSocketId] = (_westIntakeCounts[toSocketId] ?? 0) + 1;
@@ -1124,6 +1232,7 @@ final class _GraphBuilder {
         isEntrySubStub: isEntrySubStub,
         isDownwardLocal: isDownwardLocal,
         isUpwardLocal: isUpwardLocal,
+        sourceKey: sourceKey,
       ),
     );
   }
@@ -1157,6 +1266,7 @@ final class _GraphBuilder {
           isDownwardLocal: edges[i].isDownwardLocal,
           isUpwardLocal: edges[i].isUpwardLocal,
           targetsBarrier: _isBarrierTarget(edges[i].toSocketId, barrierSockets),
+          sourceKey: edges[i].sourceKey,
         ),
     ];
   }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../model/document.dart';
+import '../model/source_span_index.dart';
 import '../routing/router.dart';
 import '../routing/tb_router.dart';
 import '../scene/geometry.dart';
@@ -149,6 +150,7 @@ final class SceneLayouter {
     );
 
     final sections = _placeCardSections(
+      graph: graph,
       cardId: id,
       width: width,
       lifecycleSpecs: lifecycleSpecs,
@@ -196,6 +198,7 @@ final class SceneLayouter {
       lifecycleRows: sections.lifecycleRows,
       handlerRect: sections.handlerRect,
       handlerRows: sections.handlerRows,
+      sourceKey: SourceKeys.state(graph.qualifiedPathOf(id)),
     );
 
     return _SubLayout(
@@ -266,6 +269,7 @@ final class SceneLayouter {
     );
     final rightDelta = width - inner.width;
     final sections = _placeCardSections(
+      graph: graph,
       cardId: id,
       width: width,
       lifecycleSpecs: lifecycleSpecs,
@@ -319,6 +323,7 @@ final class SceneLayouter {
       handlerRows: sections.handlerRows,
       borderPills: borderPills,
       entrySubRows: entrySubRows,
+      sourceKey: SourceKeys.state(graph.qualifiedPathOf(id)),
     );
 
     final westSockets = _buildWestCardSockets(
@@ -416,6 +421,7 @@ final class SceneLayouter {
     );
 
     final sections = _placeCardSections(
+      graph: graph,
       cardId: id,
       width: innerWidth,
       lifecycleSpecs: lifecycleSpecs,
@@ -462,6 +468,7 @@ final class SceneLayouter {
       ],
       dashedDividers: [for (final y in stacked.dividers) y + middleTop],
       regionBands: [for (final b in stacked.bands) b.translate(0, middleTop)],
+      sourceKey: SourceKeys.state(graph.qualifiedPathOf(id)),
     );
 
     return _SubLayout(
@@ -1356,6 +1363,8 @@ final class SceneLayouter {
     required double historyTopY,
     bool skipHistorySockets = false,
   }) {
+    final path = graph.qualifiedPathOf(cardId);
+    final stateKey = SourceKeys.state(path);
     final sockets = <SocketPort>[];
     if (graph.initialCrownTargets.contains(cardId)) {
       sockets.add(
@@ -1366,6 +1375,7 @@ final class SceneLayouter {
           shape: .initialCrownPin,
           color: ScenePalette.wireInitial,
           side: .west,
+          sourceKey: stateKey,
         ),
       );
     }
@@ -1381,6 +1391,7 @@ final class SceneLayouter {
             shape: .historyShallow,
             color: ScenePalette.historyAccent,
             side: .west,
+            sourceKey: SourceKeys.shallowHistory(path),
           ),
         );
         histY += 24;
@@ -1394,6 +1405,7 @@ final class SceneLayouter {
             shape: .historyDeep,
             color: ScenePalette.historyAccent,
             side: .west,
+            sourceKey: SourceKeys.deepHistory(path),
           ),
         );
       }
@@ -1414,6 +1426,7 @@ final class SceneLayouter {
           barHeight: barH,
           color: ScenePalette.wireStandard,
           side: .west,
+          sourceKey: stateKey,
         ),
       );
     } else {
@@ -1425,6 +1438,7 @@ final class SceneLayouter {
           shape: .dot,
           color: ScenePalette.wireStandard,
           side: .west,
+          sourceKey: stateKey,
         ),
       );
     }
@@ -1566,6 +1580,7 @@ final class SceneLayouter {
     final placedSubRows = <EntrySubRow>[];
 
     _addCrownInitialMarker(
+      graph: graph,
       containerId: containerId,
       initialId: initialId,
       childOrigins: childOrigins,
@@ -1601,6 +1616,7 @@ final class SceneLayouter {
       placedSubRows: placedSubRows,
     );
     _placeCompositeExitPorts(
+      graph: graph,
       containerId: containerId,
       ports: exitPorts,
       containerWidth: containerWidth,
@@ -1620,6 +1636,7 @@ final class SceneLayouter {
   }
 
   void _addCrownInitialMarker({
+    required DiagramGraph graph,
     required String containerId,
     required String? initialId,
     required Map<String, Vec2> childOrigins,
@@ -1633,6 +1650,9 @@ final class SceneLayouter {
       math.max(8.0, origin.x - 20),
       origin.y + metrics.headerHeight / 2 - 4,
     );
+    final ownerPath = containerId == rootContainerId
+        ? SourceKeys.rootPath
+        : graph.qualifiedPathOf(containerId);
     final socket = SocketPort(
       id: SocketIds.initial(containerId),
       ownerCardId: containerId,
@@ -1640,6 +1660,7 @@ final class SceneLayouter {
       shape: .initialDot,
       color: ScenePalette.wireInitial,
       side: .east,
+      sourceKey: SourceKeys.lifecycle(ownerPath, 'initial'),
     );
     ownSockets.add(socket);
     positions[socket.id] = markerPos;
@@ -1660,6 +1681,7 @@ final class SceneLayouter {
       shape: .hollowRing,
       color: ScenePalette.wireStandard,
       side: .west,
+      sourceKey: SourceKeys.state(graph.qualifiedPathOf(containerId)),
     );
     ownSockets.add(sock);
     positions[sock.id] = pos;
@@ -1763,6 +1785,14 @@ final class SceneLayouter {
     required List<SocketPort> ownSockets,
     required List<BorderPortPill> borderPills,
   }) {
+    final ownerPath = graph.qualifiedPathOf(containerId);
+    final isDeep = shape == .historyDeep;
+    final histKey = isDeep
+        ? SourceKeys.deepHistory(ownerPath)
+        : SourceKeys.shallowHistory(ownerPath);
+    final defaultKey = isDeep
+        ? SourceKeys.deepHistoryDefault(ownerPath)
+        : SourceKeys.shallowHistoryDefault(ownerPath);
     final sock = SocketPort(
       id: inId,
       ownerCardId: containerId,
@@ -1770,6 +1800,7 @@ final class SceneLayouter {
       shape: shape,
       color: ScenePalette.historyAccent,
       side: .west,
+      sourceKey: histKey,
     );
     ownSockets.add(sock);
     positions[inId] = sock.center;
@@ -1794,6 +1825,7 @@ final class SceneLayouter {
           socketId: inId,
           rect: pillRect,
           isHistoryDetail: true,
+          sourceKey: defaultKey,
         ),
       );
       positions[outId] = Vec2(pillRect.right, y);
@@ -1851,11 +1883,13 @@ final class SceneLayouter {
       return cmp != 0 ? cmp : a.declIndex.compareTo(b.declIndex);
     });
 
+    final ownerPath = graph.qualifiedPathOf(containerId);
     var cursorMinY = minStartY;
     for (final entry in portEntries) {
       if (entry.subs.isEmpty) {
         cursorMinY = _placeAttachedSingleEntryPort(
           containerId: containerId,
+          ownerPath: ownerPath,
           entry: entry,
           minY: cursorMinY,
           contentHeight: contentHeight,
@@ -1866,6 +1900,7 @@ final class SceneLayouter {
       } else {
         cursorMinY = _placeAttachedMultiBranchEntryPort(
           containerId: containerId,
+          ownerPath: ownerPath,
           entry: entry,
           minY: cursorMinY,
           contentHeight: contentHeight,
@@ -1880,6 +1915,7 @@ final class SceneLayouter {
 
   double _placeAttachedSingleEntryPort({
     required String containerId,
+    required String ownerPath,
     required _PortPlacement entry,
     required double minY,
     required double contentHeight,
@@ -1892,6 +1928,7 @@ final class SceneLayouter {
     final cy = math.min(maxY, math.max(minY, entry.desiredY));
     final pillW = metrics.measureBorderPillWidth(entry.port, entry.detailText);
     final pillRect = Rect2D(left: 0, top: cy - pillH / 2, width: pillW, height: pillH);
+    final portKey = SourceKeys.entryPoint(ownerPath, entry.port);
 
     borderPills.add(
       BorderPortPill(
@@ -1901,6 +1938,7 @@ final class SceneLayouter {
         side: .west,
         socketId: entry.socketId,
         rect: pillRect,
+        sourceKey: portKey,
       ),
     );
     final diamond = SocketPort(
@@ -1910,6 +1948,7 @@ final class SceneLayouter {
       shape: .diamond,
       color: entry.color,
       side: .west,
+      sourceKey: portKey,
     );
     ownSockets.add(diamond);
     positions[diamond.id] = diamond.center;
@@ -1919,6 +1958,7 @@ final class SceneLayouter {
 
   double _placeAttachedMultiBranchEntryPort({
     required String containerId,
+    required String ownerPath,
     required _PortPlacement entry,
     required double minY,
     required double contentHeight,
@@ -1959,6 +1999,7 @@ final class SceneLayouter {
       width: maxSubW,
       height: totalH,
     );
+    final portKey = SourceKeys.entryPoint(ownerPath, entry.port);
     borderPills.add(
       BorderPortPill(
         portName: entry.port,
@@ -1968,6 +2009,7 @@ final class SceneLayouter {
         rect: pillRect,
         isSplitRoot: true,
         splitChamberRect: chamberRect,
+        sourceKey: portKey,
       ),
     );
     final diamond = SocketPort(
@@ -1977,6 +2019,7 @@ final class SceneLayouter {
       shape: .diamond,
       color: entry.color,
       side: .west,
+      sourceKey: portKey,
     );
     ownSockets.add(diamond);
     positions[diamond.id] = diamond.center;
@@ -1996,6 +2039,7 @@ final class SceneLayouter {
           rect: rect,
           isFirst: i == 0,
           isLast: i == subs.length - 1,
+          sourceKey: sub.sourceKey,
         ),
       );
       final outPos = Vec2(rect.right, rect.centerY);
@@ -2007,6 +2051,7 @@ final class SceneLayouter {
           shape: .dot,
           color: sub.color,
           side: .east,
+          sourceKey: sub.sourceKey,
         ),
       );
       positions[sub.inSocketId] = Vec2(rect.left, rect.centerY);
@@ -2017,6 +2062,7 @@ final class SceneLayouter {
   }
 
   void _placeCompositeExitPorts({
+    required DiagramGraph graph,
     required String containerId,
     required Map<String, BorderSpec> ports,
     required double containerWidth,
@@ -2027,6 +2073,7 @@ final class SceneLayouter {
     required List<BorderPortPill> borderPills,
   }) {
     if (ports.isEmpty) return;
+    final ownerPath = graph.qualifiedPathOf(containerId);
     final desired = <(String port, double y, String color, int decl)>[];
     var decl = 0;
     for (final port in ports.keys) {
@@ -2064,6 +2111,7 @@ final class SceneLayouter {
       );
       final diamondId = SocketIds.exitPoint(containerId, port);
       final inId = SocketIds.exitPillIn(containerId, port);
+      final portKey = SourceKeys.exitPoint(ownerPath, port);
       borderPills.add(
         BorderPortPill(
           portName: port,
@@ -2071,6 +2119,7 @@ final class SceneLayouter {
           side: .east,
           socketId: diamondId,
           rect: pillRect,
+          sourceKey: portKey,
         ),
       );
       final diamond = SocketPort(
@@ -2080,6 +2129,7 @@ final class SceneLayouter {
         shape: .diamond,
         color: color,
         side: .east,
+        sourceKey: portKey,
       );
       ownSockets.add(diamond);
       positions[diamondId] = diamond.center;
@@ -2118,6 +2168,7 @@ final class SceneLayouter {
     final singlePorts = <String>[];
     final pillH = metrics.borderPillHeight;
 
+    final ownerPath = graph.qualifiedPathOf(parallelId);
     for (final port in node.exitPoints.keys) {
       final xpDiamond = SocketIds.exitPoint(parallelId, port);
       final xpIn = SocketIds.exitPillIn(parallelId, port);
@@ -2136,6 +2187,7 @@ final class SceneLayouter {
           width: pillW,
           height: pillH,
         );
+        final portKey = SourceKeys.exitPoint(ownerPath, port);
 
         occupiedEast.add((cy - barH / 2 - 14, cy + barH / 2 + 14));
         pills.add(
@@ -2146,6 +2198,7 @@ final class SceneLayouter {
             socketId: xpDiamond,
             rect: pillRect,
             flushToBarrier: true,
+            sourceKey: portKey,
           ),
         );
         // Mount the tall synchronizing barrier bar directly on the East border
@@ -2159,6 +2212,7 @@ final class SceneLayouter {
             barHeight: barH,
             color: color,
             side: .east,
+            sourceKey: portKey,
           ),
         );
         positions[xpDiamond] = Vec2(width, cy);
@@ -2171,6 +2225,7 @@ final class SceneLayouter {
     }
 
     _placeParallelSingleExits(
+      ownerPath: ownerPath,
       parallelId: parallelId,
       ports: singlePorts,
       width: width,
@@ -2226,6 +2281,7 @@ final class SceneLayouter {
       minY: 22,
       maxY: math.max(22, contentHeight - 22),
     );
+    final ownerPath = graph.qualifiedPathOf(parallelId);
     final pillH = metrics.borderPillHeight;
     for (var i = 0; i < desired.length; i++) {
       final (port, _, color, _) = desired[i];
@@ -2239,6 +2295,7 @@ final class SceneLayouter {
         width: pillW,
         height: pillH,
       );
+      final portKey = SourceKeys.entryPoint(ownerPath, port);
       pills.add(
         BorderPortPill(
           portName: port,
@@ -2247,6 +2304,7 @@ final class SceneLayouter {
           side: .west,
           socketId: sid,
           rect: pillRect,
+          sourceKey: portKey,
         ),
       );
       sockets.add(
@@ -2257,6 +2315,7 @@ final class SceneLayouter {
           shape: .diamond,
           color: color,
           side: .west,
+          sourceKey: portKey,
         ),
       );
       positions[sid] = Vec2(0, ys[i]);
@@ -2265,6 +2324,7 @@ final class SceneLayouter {
   }
 
   void _placeParallelSingleExits({
+    required String ownerPath,
     required String parallelId,
     required List<String> ports,
     required double width,
@@ -2304,6 +2364,7 @@ final class SceneLayouter {
         width: pillW,
         height: pillH,
       );
+      final portKey = SourceKeys.exitPoint(ownerPath, port);
       pills.add(
         BorderPortPill(
           portName: port,
@@ -2311,6 +2372,7 @@ final class SceneLayouter {
           side: .east,
           socketId: xpDiamond,
           rect: pillRect,
+          sourceKey: portKey,
         ),
       );
       sockets.add(
@@ -2321,6 +2383,7 @@ final class SceneLayouter {
           shape: .diamond,
           color: color,
           side: .east,
+          sourceKey: portKey,
         ),
       );
       positions[xpDiamond] = Vec2(width, cy);
@@ -2393,6 +2456,7 @@ final class SceneLayouter {
           color: edge.color,
           strokeStyle: edge.strokeStyle,
           labelText: edge.label,
+          sourceKey: edge.sourceKey,
         ),
       );
     }
@@ -2474,6 +2538,7 @@ final class SceneLayouter {
           isDownwardLocal: edge.isDownwardLocal,
           isUpwardLocal: edge.isUpwardLocal,
           labelText: edge.label,
+          sourceKey: edge.sourceKey,
         ),
       );
     }
@@ -2481,6 +2546,7 @@ final class SceneLayouter {
   }
 
   _CardSections _placeCardSections({
+    required DiagramGraph graph,
     required String cardId,
     required double width,
     required List<_LifecycleSpec> lifecycleSpecs,
@@ -2489,8 +2555,14 @@ final class SceneLayouter {
     required double minBodyHeight,
     double downwardLocalX = 44.0,
   }) {
+    final ownerPath = graph.qualifiedPathOf(cardId);
     final (lifecycleRect, lifecycleRows, afterLifecycleY) =
-        _layoutLifecycleSection(width, metrics.headerHeight, lifecycleSpecs);
+        _layoutLifecycleSection(
+          ownerPath,
+          width,
+          metrics.headerHeight,
+          lifecycleSpecs,
+        );
     final middleTop = afterLifecycleY;
     final afterMiddleY = middleTop + middleHeight;
     final (handlerRect, handlerRows, handlerSockets, afterHandlersY) =
@@ -2518,6 +2590,7 @@ final class SceneLayouter {
   }
 
   (Rect2D?, List<LifecycleRow>, double) _layoutLifecycleSection(
+    String ownerPath,
     double width,
     double startY,
     List<_LifecycleSpec> specs,
@@ -2537,6 +2610,7 @@ final class SceneLayouter {
             width: width,
             height: metrics.lifecycleRowHeight,
           ),
+          sourceKey: SourceKeys.lifecycle(ownerPath, spec.prefix),
         ),
       );
       cursorY += metrics.lifecycleRowHeight;
@@ -2592,6 +2666,7 @@ final class SceneLayouter {
           socketId: h.socketId,
           color: h.color,
           rect: rowRect,
+          sourceKey: h.sourceKey,
         ),
       );
       if (!h.isInternal && h.socketId != null) {
@@ -2631,6 +2706,7 @@ final class SceneLayouter {
         shape: .hollowRing,
         color: h.color,
         side: .west,
+        sourceKey: h.sourceKey,
       );
     }
     final isLocal = h.kind == .local;
@@ -2641,6 +2717,7 @@ final class SceneLayouter {
       shape: isLocal ? .hollowRing : .dot,
       color: h.color,
       side: .east,
+      sourceKey: h.sourceKey,
     );
   }
 
@@ -2759,6 +2836,7 @@ final class SceneLayouter {
     required double bandTop,
     required DiagramGraph graph,
   }) {
+    final ownerPath = graph.qualifiedPathOf(id);
     final result = <SocketPort>[];
     var y = bandTop + metrics.portSpacing / 2 + 4;
     for (final port in node.entryPoints.keys) {
@@ -2772,6 +2850,7 @@ final class SceneLayouter {
           color: ScenePalette.wireColor(isBorderChain: true, semanticHint: port),
           label: port,
           side: .west,
+          sourceKey: SourceKeys.entryPoint(ownerPath, port),
         ),
       );
       y += metrics.portSpacing;
@@ -2790,6 +2869,7 @@ final class SceneLayouter {
           color: ScenePalette.wireColor(isBorderChain: true, semanticHint: port),
           label: port,
           side: .east,
+          sourceKey: SourceKeys.exitPoint(ownerPath, port),
         ),
       );
       y += metrics.portSpacing;
@@ -3043,6 +3123,7 @@ final class SceneLayouter {
             height: bandHeight,
           ),
           labelX: hasEntryPoints ? leftPortPad + 16 : 16,
+          sourceKey: SourceKeys.state(graph.qualifiedPathOf(regionId)),
         ),
       );
 
@@ -3341,6 +3422,7 @@ final class SceneLayouter {
       hasArrowhead: shifted.hasArrowhead,
       tipPullback: shifted.tipPullback,
       label: shifted.label,
+      sourceKey: shifted.sourceKey,
       segments: [
         for (var i = 0; i < shifted.segments.length - 1; i++)
           shifted.segments[i],

@@ -5,8 +5,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:hsm_diagram/hsm_diagram.dart';
 
+import 'hit_test.dart';
+
 /// Paints a pure-Dart [PositionedScene] on a Flutter [Canvas] with visual
-/// parity to [SvgEncoder] and live compound PSSM chain hover highlighting.
+/// parity to [SvgEncoder] and 1:1 editor/canvas spotlight highlighting.
 final class ScenePainter extends CustomPainter {
   /// Positioned statechart IR to draw.
   final PositionedScene scene;
@@ -14,11 +16,9 @@ final class ScenePainter extends CustomPainter {
   /// Whether to paint the 16px minor / 80px major Blender dark grid.
   final bool showGrid;
 
-  /// Optional highlighted [WireNoodle.chainGroupId] on pointer hover.
-  final String? hoveredChainGroupId;
-
-  /// Optional selected [CardBox.id] highlighted with an accent rim.
-  final String? selectedCardId;
+  /// Optional 1:1 canonical `sourceKey` spotlighted from the editor caret,
+  /// canvas hover preview, or pinned selection.
+  final String? activeSpotlightKey;
 
   /// Bundled sans-serif family name registered in `pubspec.yaml`.
   static const sansFontFamily = 'HsmSans';
@@ -30,27 +30,27 @@ final class ScenePainter extends CustomPainter {
   const ScenePainter({
     required this.scene,
     this.showGrid = true,
-    this.hoveredChainGroupId,
-    this.selectedCardId,
+    this.activeSpotlightKey,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final spotlight = SpotlightState.resolve(scene, activeSpotlightKey);
     _paintBackground(canvas);
     _paintTitleBadge(canvas);
 
     for (final card in scene.cards) {
-      _paintCard(canvas, card);
+      _paintCard(canvas, card, spotlight);
     }
     for (final wire in scene.wires) {
-      _paintWire(canvas, wire);
+      _paintWire(canvas, wire, spotlight);
     }
     for (final socket in scene.sockets) {
-      _paintSocket(canvas, socket);
+      _paintSocket(canvas, socket, spotlight);
     }
     for (final wire in scene.wires) {
       if (wire.label case final label?) {
-        _paintWireLabel(canvas, label, wire.chainGroupId);
+        _paintWireLabel(canvas, label, wire, spotlight);
       }
     }
   }
@@ -59,8 +59,7 @@ final class ScenePainter extends CustomPainter {
   bool shouldRepaint(covariant ScenePainter oldDelegate) =>
       !identical(oldDelegate.scene, scene) ||
       oldDelegate.showGrid != showGrid ||
-      oldDelegate.hoveredChainGroupId != hoveredChainGroupId ||
-      oldDelegate.selectedCardId != selectedCardId;
+      oldDelegate.activeSpotlightKey != activeSpotlightKey;
 
   void _paintBackground(Canvas canvas) {
     final w = scene.canvas.width;
@@ -131,7 +130,7 @@ final class ScenePainter extends CustomPainter {
     tp.paint(canvas, Offset(49, 30 - tp.height / 2));
   }
 
-  void _paintCard(Canvas canvas, CardBox card) {
+  void _paintCard(Canvas canvas, CardBox card, SpotlightState spotlight) {
     final rect = _toRect(card.rect);
     final radius = Radius.circular(card.borderRadius);
     final rrect = RRect.fromRectAndRadius(rect, radius);
@@ -157,17 +156,90 @@ final class ScenePainter extends CustomPainter {
     _paintBorderPills(canvas, card);
     _paintEntrySubRows(canvas, card);
     _paintHandlerStrip(canvas, card);
+    _paintSpotlightPillsOnCard(canvas, card, spotlight);
     canvas.restore();
 
-    final isSelected = card.id == selectedCardId;
+    final glowsRim = spotlight.glowsCardRim(card);
+    if (glowsRim) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = const Color(0xFF56D4C0).withValues(alpha: 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+    }
+    for (final band in card.regionBands) {
+      if (!spotlight.glowsRegionRim(band)) continue;
+      final bandRect = RRect.fromRectAndRadius(
+        _toRect(band.rect).deflate(1),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(
+        bandRect,
+        Paint()
+          ..color = const Color(0xFF56D4C0).withValues(alpha: 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+      canvas.drawRRect(
+        bandRect,
+        Paint()
+          ..color = const Color(0xFF56D4C0)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = _parseHex(
-          isSelected ? ScenePalette.cardSelectedBorder : card.borderColor,
-        )
+        ..color = glowsRim
+            ? const Color(0xFF56D4C0)
+            : _parseHex(card.borderColor)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.0 : 1.25,
+        ..strokeWidth = glowsRim ? 2.0 : 1.25,
+    );
+  }
+
+  void _paintSpotlightPillsOnCard(
+    Canvas canvas,
+    CardBox card,
+    SpotlightState spotlight,
+  ) {
+    if (!spotlight.dimUnrelatedWires) return;
+    for (final pill in card.borderPills) {
+      if (!spotlight.glowsPill(pill.sourceKey)) continue;
+      _drawPillGlow(canvas, pill.rect, pill.color);
+    }
+    for (final sub in card.entrySubRows) {
+      if (!spotlight.glowsPill(sub.sourceKey)) continue;
+      _drawPillGlow(canvas, sub.rect, sub.color);
+    }
+    for (final row in card.handlerRows) {
+      if (!spotlight.glowsPill(row.sourceKey)) continue;
+      _drawPillGlow(canvas, row.rect.inflate(-1), row.color);
+    }
+  }
+
+  void _drawPillGlow(Canvas canvas, Rect2D rect, String colorHex) {
+    final color = _parseHex(colorHex);
+    final rrect = RRect.fromRectAndRadius(_toRect(rect), const Radius.circular(4));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = color.withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
     );
   }
 
@@ -729,12 +801,10 @@ final class ScenePainter extends CustomPainter {
     textDirection: TextDirection.ltr,
   )..layout();
 
-  void _paintWire(Canvas canvas, WireNoodle wire) {
+  void _paintWire(Canvas canvas, WireNoodle wire, SpotlightState spotlight) {
     if (wire.segments.isEmpty) return;
-    final hasHover = hoveredChainGroupId != null;
-    final isHighlighted =
-        hasHover && wire.chainGroupId == hoveredChainGroupId;
-    final alpha = !hasHover || isHighlighted ? 1.0 : 0.22;
+    final isHighlighted = spotlight.glowsWire(wire);
+    final alpha = spotlight.wireOpacity(wire);
 
     final runs = wire.strokeRuns;
     final TrimmedWireArrow? arrow = wire.hasArrowhead
@@ -758,11 +828,11 @@ final class ScenePainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = wireColor.withValues(alpha: 0.35)
+          ..color = wireColor.withValues(alpha: 0.55)
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
-          ..strokeWidth = wire.strokeWidth + 6.5
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          ..strokeWidth = wire.strokeWidth + 5.5
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
       );
     }
 
@@ -771,7 +841,7 @@ final class ScenePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = isHighlighted
-          ? wire.strokeWidth + 1.1
+          ? wire.strokeWidth + 1.0
           : wire.strokeWidth;
 
     switch (wire.strokeStyle) {
@@ -793,9 +863,22 @@ final class ScenePainter extends CustomPainter {
     }
   }
 
-  void _paintSocket(Canvas canvas, SocketPort socket) {
+  void _paintSocket(
+    Canvas canvas,
+    SocketPort socket,
+    SpotlightState spotlight,
+  ) {
     final c = Offset(socket.center.x, socket.center.y);
     final color = _parseHex(socket.color);
+    if (spotlight.glowsSocket(socket)) {
+      canvas.drawCircle(
+        c,
+        9.5,
+        Paint()
+          ..color = color.withValues(alpha: 0.65)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+    }
     final rim = Paint()
       ..color = _parseHex(ScenePalette.socketRim)
       ..style = PaintingStyle.stroke
@@ -928,9 +1011,13 @@ final class ScenePainter extends CustomPainter {
     );
   }
 
-  void _paintWireLabel(Canvas canvas, WireLabel label, String chainGroupId) {
-    final hasHover = hoveredChainGroupId != null;
-    final alpha = !hasHover || chainGroupId == hoveredChainGroupId ? 1.0 : 0.25;
+  void _paintWireLabel(
+    Canvas canvas,
+    WireLabel label,
+    WireNoodle wire,
+    SpotlightState spotlight,
+  ) {
+    final alpha = spotlight.wireOpacity(wire);
     final r = _toRect(label.rect);
     final accent = _parseHex(label.color).withValues(alpha: alpha);
     final pill = RRect.fromRectAndRadius(r, const Radius.circular(4));

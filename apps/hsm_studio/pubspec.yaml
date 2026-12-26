@@ -10,8 +10,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  hsm_blueprint_export: ^0.1.0
   hsm_diagram: ^0.1.0
   material_ui: ^1.14.0
+  syntax_highlight: ^0.5.0
   web: ^1.1.0
 
 dev_dependencies:

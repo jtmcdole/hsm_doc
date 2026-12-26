@@ -5,8 +5,11 @@ enum DiagnosticSeverity {
   /// Structural or referential defect that violates statechart invariants.
   error,
 
-  /// Non-fatal issue such as unused keys or unusual combinations.
+  /// Non-fatal issue such as unused keys or possible symbol typos.
   warning,
+
+  /// Informational note such as unused manifest declarations.
+  info,
 }
 
 /// A semantic validation finding produced by [HsmValidator].

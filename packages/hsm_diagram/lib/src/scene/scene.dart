@@ -85,12 +85,16 @@ final class LifecycleRow {
   /// Positioned row bounds in scene coordinates.
   final Rect2D rect;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:session#entry`).
+  final String? sourceKey;
+
   /// Creates a [LifecycleRow].
   const LifecycleRow({
     required this.kind,
     required this.prefix,
     required this.text,
     required this.rect,
+    this.sourceKey,
   });
 
   /// Returns this row shifted by ([dx], [dy]).
@@ -99,6 +103,7 @@ final class LifecycleRow {
     prefix: prefix,
     text: text,
     rect: rect.translate(dx, dy),
+    sourceKey: sourceKey,
   );
 }
 
@@ -144,6 +149,9 @@ final class HandlerRow {
   /// Positioned row bounds in scene coordinates.
   final Rect2D rect;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:idle#on:warmStart`).
+  final String? sourceKey;
+
   /// Creates a [HandlerRow].
   const HandlerRow({
     required this.trigger,
@@ -158,6 +166,7 @@ final class HandlerRow {
     this.edgeKind = .local,
     this.socketId,
     this.color = ScenePalette.wireStandard,
+    this.sourceKey,
   });
 
   /// Returns this row shifted by ([dx], [dy]).
@@ -174,6 +183,7 @@ final class HandlerRow {
     edgeKind: edgeKind,
     socketId: socketId,
     color: color,
+    sourceKey: sourceKey,
   );
 }
 
@@ -216,6 +226,9 @@ final class BorderPortPill {
   /// true, merged with [rect] into one continuous stepped outer contour.
   final Rect2D? splitChamberRect;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:session#entryPoint:warm`).
+  final String? sourceKey;
+
   /// Creates a [BorderPortPill].
   const BorderPortPill({
     required this.portName,
@@ -228,6 +241,7 @@ final class BorderPortPill {
     this.isSplitRoot = false,
     this.isHistoryDetail = false,
     this.splitChamberRect,
+    this.sourceKey,
   });
 
   /// Returns this pill shifted by ([dx], [dy]).
@@ -242,6 +256,7 @@ final class BorderPortPill {
     isSplitRoot: isSplitRoot,
     isHistoryDetail: isHistoryDetail,
     splitChamberRect: splitChamberRect?.translate(dx, dy),
+    sourceKey: sourceKey,
   );
 }
 
@@ -269,6 +284,9 @@ final class EntrySubRow {
   /// Bounds of the branch cell in scene coordinates.
   final Rect2D rect;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:session#entryPoint:cold#0`).
+  final String? sourceKey;
+
   /// Creates an [EntrySubRow].
   const EntrySubRow({
     required this.portName,
@@ -278,6 +296,7 @@ final class EntrySubRow {
     required this.rect,
     this.isFirst = true,
     this.isLast = true,
+    this.sourceKey,
   });
 
   /// Returns this sub-row shifted by ([dx], [dy]).
@@ -289,6 +308,7 @@ final class EntrySubRow {
     rect: rect.translate(dx, dy),
     isFirst: isFirst,
     isLast: isLast,
+    sourceKey: sourceKey,
   );
 }
 
@@ -309,12 +329,16 @@ final class RegionBand {
   /// Horizontal X coordinate where the region header label starts.
   double get labelX => _labelX ?? rect.left + 12;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:pipeline/buildRegion`).
+  final String? sourceKey;
+
   /// Creates a [RegionBand].
   const RegionBand({
     required this.id,
     required this.title,
     required this.rect,
     double? labelX,
+    this.sourceKey,
   }) : _labelX = labelX;
 
   /// Returns this band shifted by ([dx], [dy]).
@@ -323,6 +347,7 @@ final class RegionBand {
     title: title,
     rect: rect.translate(dx, dy),
     labelX: labelX + dx,
+    sourceKey: sourceKey,
   );
 }
 
@@ -422,6 +447,9 @@ final class CardBox {
   /// Positioned horizontal compartments for orthogonal regions.
   final List<RegionBand> regionBands;
 
+  /// Canonical 1:1 YAML source key (e.g. `state:session/ready`).
+  final String? sourceKey;
+
   /// Creates a [CardBox].
   const CardBox({
     required this.id,
@@ -445,6 +473,7 @@ final class CardBox {
     this.entrySubRows = const [],
     this.dashedDividers = const [],
     this.regionBands = const [],
+    this.sourceKey,
   });
 
   /// Returns this card and all its sub-geometry shifted by ([dx], [dy]).
@@ -480,6 +509,7 @@ final class CardBox {
     regionBands: [
       for (final band in regionBands) band.translate(dx, dy),
     ],
+    sourceKey: sourceKey,
   );
 }
 
@@ -510,6 +540,9 @@ final class SocketPort {
   /// Whether the socket sits on the West (left) or East (right) border.
   final SocketSide side;
 
+  /// Canonical 1:1 YAML source key for this socket or border port.
+  final String? sourceKey;
+
   /// Creates a [SocketPort].
   const SocketPort({
     required this.id,
@@ -520,6 +553,7 @@ final class SocketPort {
     required this.side,
     this.barHeight,
     this.label,
+    this.sourceKey,
   });
 
   /// Returns this socket shifted by ([dx], [dy]).
@@ -532,6 +566,7 @@ final class SocketPort {
     color: color,
     label: label,
     side: side,
+    sourceKey: sourceKey,
   );
 }
 
@@ -613,6 +648,10 @@ final class WireNoodle {
   /// Optional pill label positioned along this wire.
   final WireLabel? label;
 
+  /// Canonical 1:1 YAML source key of the exact single declaration that
+  /// emitted this wire segment (never bundled across multi-hop port chains).
+  final String? sourceKey;
+
   /// Ordered cubic Bezier segments forming a continuous path from source to
   /// target (used for analytical hover hit-testing and geometric checks).
   final List<CubicSegment> segments;
@@ -637,6 +676,7 @@ final class WireNoodle {
     this.hasArrowhead = false,
     this.tipPullback = 0.0,
     this.label,
+    this.sourceKey,
   }) : _strokeRuns = strokeRuns;
 
   /// Whether this wire renders with a non-solid dash pattern.
@@ -664,6 +704,7 @@ final class WireNoodle {
     hasArrowhead: hasArrowhead,
     tipPullback: tipPullback,
     label: label?.translate(dx, dy),
+    sourceKey: sourceKey,
     segments: [for (final seg in segments) seg.translate(dx, dy)],
     strokeRuns: _strokeRuns == null
         ? null
