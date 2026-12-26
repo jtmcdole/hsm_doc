@@ -2,7 +2,8 @@
 /// corridor router, and standalone SVG encoder.
 library;
 
-export 'src/layout/graph.dart' show DiagramGraph, GraphEdge, HandlerSpec;
+export 'src/layout/graph.dart'
+    show DiagramGraph, EntryBranchSpec, GraphEdge, HandlerSpec;
 export 'src/layout/layouter.dart' show SceneLayouter;
 export 'src/layout/metrics.dart' show LayoutMetrics;
 export 'src/layout/ranker.dart' show RankEdge, RankLayout, computeRankLayout;
@@ -15,6 +16,7 @@ export 'src/model/document.dart'
         HistoryKind,
         HsmDocument,
         NodeKind,
+        NodeKindConverter,
         StateNode,
         TransitionSpec;
 export 'src/model/parser.dart' show HsmParseException, parseHsmYaml;
@@ -29,6 +31,7 @@ export 'src/scene/palette.dart' show ScenePalette;
 export 'src/scene/scene.dart'
     show
         CardBox,
+        EntrySubRow,
         HandlerRow,
         LifecycleKind,
         LifecycleRow,
@@ -39,5 +42,6 @@ export 'src/scene/scene.dart'
         SocketShape,
         SocketSide,
         WireLabel,
-        WireNoodle;
+        WireNoodle,
+        WireStrokeStyle;
 export 'src/svg/svg_encoder.dart' show SvgEncoder;

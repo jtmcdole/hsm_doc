@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 460" width="1100" height="460">
+  <defs>
+    <filter id="card-shadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.38"/>
+    </filter>
+    <pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#22252a" stroke-width="1"/>
+    </pattern>
+    <pattern id="grid-major" width="100" height="100" patternUnits="userSpaceOnUse">
+      <rect width="100" height="100" fill="url(#grid-minor)"/>
+      <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#2a2e35" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1100" height="460" fill="#1b1d20"/>
+  <rect width="1100" height="460" fill="url(#grid-major)"/>
+  <g class="machine-title" transform="translate(24, 18)">
+    <rect x="0" y="0" width="179.02" height="28" rx="6" fill="#25282e" stroke="#444a54" stroke-width="1"/>
+    <circle cx="14" cy="14" r="4" fill="#56d4c0"/>
+    <text x="25" y="14" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600" fill="#e6e8ec" dominant-baseline="central">CorridorLoopbacks</text>
+  </g>
+  <g class="cards">
+    <g class="card" data-state-id="stage0">
+      <rect x="132" y="178" width="148" height="114" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 140 178 H 272 Q 280 178 280 186 V 208 H 132 V 186 Q 132 178 140 178 Z" fill="#3f4b5b"/>
+      <line x1="132" y1="208" x2="280" y2="208" stroke="#181a1e" stroke-width="1"/>
+      <text x="144" y="193" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">stage0</text>
+      <path d="M 133 208 H 279 V 284 Q 279 291 272 291 H 140 Q 133 291 133 284 V 208 Z" fill="#24272c"/>
+      <line x1="133" y1="208" x2="279" y2="208" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="230.7" y="216" width="40.3" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="264" y="226" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">step</tspan></text>
+      <rect x="211.11" y="240" width="59.89" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="264" y="250" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">skipTwo</tspan></text>
+      <rect x="197.31" y="264" width="73.69" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="264" y="274" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">fastTrack</tspan></text>
+    </g>
+    <g class="card" data-state-id="stage1">
+      <rect x="364" y="178" width="148" height="114" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 372 178 H 504 Q 512 178 512 186 V 208 H 364 V 186 Q 364 178 372 178 Z" fill="#3f4b5b"/>
+      <line x1="364" y1="208" x2="512" y2="208" stroke="#181a1e" stroke-width="1"/>
+      <text x="376" y="193" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">stage1</text>
+      <path d="M 365 208 H 511 V 284 Q 511 291 504 291 H 372 Q 365 291 365 284 V 208 Z" fill="#24272c"/>
+      <line x1="365" y1="208" x2="511" y2="208" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="462.7" y="216" width="40.3" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="496" y="226" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">step</tspan></text>
+      <rect x="444.76" y="240" width="58.24" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="496" y="250" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">skipEnd</tspan></text>
+      <rect x="456.13" y="264" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="496" y="274" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">back0</tspan></text>
+    </g>
+    <g class="card" data-state-id="stage2">
+      <rect x="592" y="178" width="148" height="114" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 600 178 H 732 Q 740 178 740 186 V 208 H 592 V 186 Q 592 178 600 178 Z" fill="#3f4b5b"/>
+      <line x1="592" y1="208" x2="740" y2="208" stroke="#181a1e" stroke-width="1"/>
+      <text x="604" y="193" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">stage2</text>
+      <path d="M 593 208 H 739 V 284 Q 739 291 732 291 H 600 Q 593 291 593 284 V 208 Z" fill="#24272c"/>
+      <line x1="593" y1="208" x2="739" y2="208" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="690.7" y="216" width="40.3" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="724" y="226" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">step</tspan></text>
+      <rect x="684.13" y="240" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="724" y="250" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">back0</tspan></text>
+      <rect x="684.13" y="264" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="724" y="274" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">back1</tspan></text>
+    </g>
+    <g class="card" data-state-id="stage3">
+      <rect x="824" y="190" width="148" height="90" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 832 190 H 964 Q 972 190 972 198 V 220 H 824 V 198 Q 824 190 832 190 Z" fill="#3f4b5b"/>
+      <line x1="824" y1="220" x2="972" y2="220" stroke="#181a1e" stroke-width="1"/>
+      <text x="836" y="205" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">stage3</text>
+      <path d="M 825 220 H 971 V 272 Q 971 279 964 279 H 832 Q 825 279 825 272 V 220 Z" fill="#24272c"/>
+      <line x1="825" y1="220" x2="971" y2="220" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="900.48" y="228" width="62.52" height="20" rx="4" fill="#2c3038" stroke="#8e9aaf" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="956" y="238" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">resetAll</tspan></text>
+      <rect x="897.07" y="252" width="65.93" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="956" y="262" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">retryMid</tspan></text>
+    </g>
+  </g>
+  <g class="wires">
+    <g class="hsm-wire" data-wire-id="w0" data-chain="chain_0">
+      <path d="M 116 162 C 148 162, 148 170.8, 148 178" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 116 162 C 148 162, 148 170.8, 148 178" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="147.99,172 144.18,165.01 151.78,164.99" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w1" data-chain="chain_1">
+      <path d="M 280 226 C 316 226, 328 222, 364 222" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 280 226 C 316 226, 328 222, 364 222" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="358,222.03 351.02,225.86 350.98,218.26" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w2" data-chain="chain_2">
+      <path d="M 280 250 C 300.15 250, 311 242.3, 311 228 C 311 210.67, 311 193.33, 311 176 C 311 163.24, 320.24 154, 333 154 C 396.83 154, 460.67 154, 524.5 154 C 537.26 154, 546.5 163.24, 546.5 176 C 546.5 184, 546.5 192, 546.5 200 C 546.5 214.3, 562.42 222, 592 222" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 280 250 C 300.15 250, 311 242.3, 311 228 C 311 210.67, 311 193.33, 311 176 C 311 163.24, 320.24 154, 333 154 C 396.83 154, 460.67 154, 524.5 154 C 537.26 154, 546.5 163.24, 546.5 176 C 546.5 184, 546.5 192, 546.5 200 C 546.5 214.3, 562.42 222, 592 222" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="586,221.94 578.96,225.66 579.04,218.06" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w3" data-chain="chain_3">
+      <path d="M 280 274 C 300.15 274, 311 281.7, 311 296 C 311 299, 311 302, 311 305 C 311 317.76, 320.24 327, 333 327 C 475.33 327, 617.67 327, 760 327 C 772.76 327, 782 317.76, 782 305 C 782 295, 782 285, 782 275 C 782 260.7, 796.7 253, 824 253" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 280 274 C 300.15 274, 311 281.7, 311 296 C 311 299, 311 302, 311 305 C 311 317.76, 320.24 327, 333 327 C 475.33 327, 617.67 327, 760 327 C 772.76 327, 782 317.76, 782 305 C 782 295, 782 285, 782 275 C 782 260.7, 796.7 253, 824 253" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="818,253.07 811.04,256.95 810.96,249.35" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w4" data-chain="chain_4">
+      <path d="M 512 226 C 548 226, 556 232, 592 232" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 512 226 C 548 226, 556 232, 592 232" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="586,231.96 578.97,235.71 579.03,228.11" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w5" data-chain="chain_5">
+      <path d="M 512 250 C 534.42 250, 546.5 257.7, 546.5 272 C 546.5 279.33, 546.5 286.67, 546.5 294 C 546.5 306.76, 555.74 316, 568.5 316 C 636 316, 703.5 316, 771 316 C 783.76 316, 793 306.76, 793 294 C 793 284.5, 793 275, 793 265.5 C 793 251.2, 803.85 243.5, 824 243.5" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 512 250 C 534.42 250, 546.5 257.7, 546.5 272 C 546.5 279.33, 546.5 286.67, 546.5 294 C 546.5 306.76, 555.74 316, 568.5 316 C 636 316, 703.5 316, 771 316 C 783.76 316, 793 306.76, 793 294 C 793 284.5, 793 275, 793 265.5 C 793 251.2, 803.85 243.5, 824 243.5" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="818,243.59 811.06,247.5 810.94,239.9" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w6" data-chain="chain_6">
+      <path d="M 512 274 C 541.58 274, 557.5 266.3, 557.5 252 C 557.5 223, 557.5 194, 557.5 165 C 557.5 152.24, 548.26 143, 535.5 143 C 392.33 143, 249.17 143, 106 143 C 93.24 143, 84 152.24, 84 165 C 84 179.83, 84 194.67, 84 209.5 C 84 223.8, 100.8 231.5, 132 231.5" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 512 274 C 541.58 274, 557.5 266.3, 557.5 252 C 557.5 223, 557.5 194, 557.5 165 C 557.5 152.24, 548.26 143, 535.5 143 C 392.33 143, 249.17 143, 106 143 C 93.24 143, 84 152.24, 84 165 C 84 179.83, 84 194.67, 84 209.5 C 84 223.8, 100.8 231.5, 132 231.5" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="126,231.44 118.96,235.17 119.04,227.57" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w7" data-chain="chain_7">
+      <path d="M 740 226 C 776 226, 788 234, 824 234" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 740 226 C 776 226, 788 234, 824 234" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="818,233.95 810.97,237.68 811.03,230.08" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w8" data-chain="chain_8">
+      <path d="M 740 250 C 760.15 250, 771 242.3, 771 228 C 771 203.33, 771 178.67, 771 154 C 771 141.24, 761.76 132, 749 132 C 538.33 132, 327.67 132, 117 132 C 104.24 132, 95 141.24, 95 154 C 95 169.33, 95 184.67, 95 200 C 95 214.3, 107.95 222, 132 222" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 740 250 C 760.15 250, 771 242.3, 771 228 C 771 203.33, 771 178.67, 771 154 C 771 141.24, 761.76 132, 749 132 C 538.33 132, 327.67 132, 117 132 C 104.24 132, 95 141.24, 95 154 C 95 169.33, 95 184.67, 95 200 C 95 214.3, 107.95 222, 132 222" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="126,221.92 118.95,225.63 119.05,218.03" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w9" data-chain="chain_9">
+      <path d="M 740 274 C 760.15 274, 771 281.7, 771 296 C 771 302.67, 771 309.33, 771 316 C 771 328.76, 761.76 338, 749 338 C 617.67 338, 486.33 338, 355 338 C 342.24 338, 333 328.76, 333 316 C 333 295.17, 333 274.33, 333 253.5 C 333 239.2, 343.85 231.5, 364 231.5" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 740 274 C 760.15 274, 771 281.7, 771 296 C 771 302.67, 771 309.33, 771 316 C 771 328.76, 761.76 338, 749 338 C 617.67 338, 486.33 338, 355 338 C 342.24 338, 333 328.76, 333 316 C 333 295.17, 333 274.33, 333 253.5 C 333 239.2, 343.85 231.5, 364 231.5" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="358,231.59 351.06,235.5 350.94,227.9" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w10" data-chain="chain_10">
+      <path d="M 972 238 C 996.05 238, 1009 245.7, 1009 260 C 1009 286, 1009 312, 1009 338 C 1009 350.76, 999.76 360, 987 360 C 700.67 360, 414.33 360, 128 360 C 115.24 360, 106 350.76, 106 338 C 106 313, 106 288, 106 263 C 106 248.7, 115.1 241, 132 241" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 972 238 C 996.05 238, 1009 245.7, 1009 260 C 1009 286, 1009 312, 1009 338 C 1009 350.76, 999.76 360, 987 360 C 700.67 360, 414.33 360, 128 360 C 115.24 360, 106 350.76, 106 338 C 106 313, 106 288, 106 263 C 106 248.7, 115.1 241, 132 241" fill="none" stroke="#8e9aaf" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="126,241.11 119.07,245.04 118.93,237.44" fill="#8e9aaf"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w11" data-chain="chain_11">
+      <path d="M 972 262 C 988.9 262, 998 269.7, 998 284 C 998 298.33, 998 312.67, 998 327 C 998 339.76, 988.76 349, 976 349 C 765.33 349, 554.67 349, 344 349 C 331.24 349, 322 339.76, 322 327 C 322 305.67, 322 284.33, 322 263 C 322 248.7, 336.7 241, 364 241" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 972 262 C 988.9 262, 998 269.7, 998 284 C 998 298.33, 998 312.67, 998 327 C 998 339.76, 988.76 349, 976 349 C 765.33 349, 554.67 349, 344 349 C 331.24 349, 322 339.76, 322 327 C 322 305.67, 322 284.33, 322 263 C 322 248.7, 336.7 241, 364 241" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="358,241.07 351.04,244.95 350.96,237.35" fill="#6ea8fe"/>
+    </g>
+  </g>
+  <g class="sockets">
+    <circle cx="116" cy="162" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="148" cy="178" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <rect x="128.5" y="218" width="7" height="27" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="280" cy="226" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="280" cy="250" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="280" cy="274" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="360.5" y="218" width="7" height="27" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="512" cy="226" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="512" cy="250" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="512" cy="274" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="588.5" y="218" width="7" height="18" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="740" cy="226" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="740" cy="250" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="740" cy="274" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="820.5" y="230" width="7" height="27" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="972" cy="238" r="4.5" fill="#8e9aaf" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="972" cy="262" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+  </g>
+  <g class="wire-labels">
+  </g>
+</svg>

@@ -25,11 +25,20 @@ final class ScenePalette {
   /// Bottom handler strip fill color.
   static const handlerSurface = '#24272c';
 
+  /// Left-aligned internal handler inset badge fill.
+  static const internalRowSurface = '#1c1f24';
+
+  /// Right-aligned outgoing handler pill fill.
+  static const outgoingPillSurface = '#2c3038';
+
+  /// Opaque mid-wire label pill fill color.
+  static const wirePillSurface = '#212327';
+
   /// Dashed horizontal divider separating orthogonal parallel regions.
   static const parallelDivider = '#535a66';
 
-  /// Header title text color.
-  static const titleText = '#f1f3f6';
+  /// High-contrast primary text color for headers and labels.
+  static const titleText = '#e6e8ec';
 
   /// Primary monospace body text color.
   static const bodyText = '#cfd5df';
@@ -128,6 +137,8 @@ final class ScenePalette {
     if (hint.contains('abort') ||
         hint.contains('error') ||
         hint.contains('fail') ||
+        hint.contains('reject') ||
+        hint.contains('fraud') ||
         hint.contains('terminate')) {
       return wireAbort;
     }

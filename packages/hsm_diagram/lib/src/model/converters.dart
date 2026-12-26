@@ -147,27 +147,22 @@ final class BorderMapConverter
     return result;
   }
 
-  BorderSpec _parseBorderSpec(String port, Object? raw) {
-    if (raw == null) return const BorderSpec(isDefaultEntry: true);
-    if (raw is String) {
-      return BorderSpec(branches: [TransitionSpec(to: raw)]);
-    }
-    if (raw is Map<dynamic, dynamic>) {
-      if (raw.containsKey('defaultEntry')) {
-        return _parseDefaultEntryMap(port, raw);
-      }
-      return BorderSpec(branches: [TransitionSpec.fromJson(raw)]);
-    }
-    if (raw is List<dynamic>) {
-      return BorderSpec(
-        branches: [for (final item in raw) parseSingleTransition(item)],
-      );
-    }
-    throw FormatException(
-      'Border port "$port" must be empty, a string, a map, or a list, '
-      'got ${raw.runtimeType}.',
-    );
-  }
+  BorderSpec _parseBorderSpec(String port, Object? raw) => switch (raw) {
+    null || 'default' || 'defaultEntry' => const BorderSpec.defaultEntry(),
+    final String target => BorderSpec(branches: [TransitionSpec(to: target)]),
+    final Map<dynamic, dynamic> map when map.containsKey('defaultEntry') =>
+      _parseDefaultEntryMap(port, map),
+    final Map<dynamic, dynamic> map => BorderSpec(
+      branches: [TransitionSpec.fromJson(map)],
+    ),
+    final List<dynamic> list => BorderSpec(
+      branches: [for (final item in list) parseSingleTransition(item)],
+    ),
+    _ => throw FormatException(
+      'Border port "$port" must be empty, "default", a string, a map, or a '
+      'list, got ${raw.runtimeType}.',
+    ),
+  };
 
   BorderSpec _parseDefaultEntryMap(String port, Map<dynamic, dynamic> raw) {
     if (raw.length > 1) {

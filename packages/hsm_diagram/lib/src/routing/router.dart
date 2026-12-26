@@ -31,8 +31,8 @@ final class RouteRequest {
   /// Destination anchor point in container-local coordinates.
   final Vec2 toPos;
 
-  /// Rank column index of source (`-1` for West border, `0..R-1` for columns,
-  /// `R` for East border).
+  /// Rank column index of source (`-1` for West border/alley, `0..R-1` for
+  /// columns, `R` for East border).
   final int fromRank;
 
   /// Rank column index of destination.
@@ -41,14 +41,21 @@ final class RouteRequest {
   /// Stroke color hex string.
   final String color;
 
-  /// Whether to render dashed.
-  final bool isDashed;
+  /// Stroke dash style distinguishing external, local, and history wires.
+  final WireStrokeStyle strokeStyle;
 
   /// Whether this wire is a loopback back-edge.
   final bool isBackEdge;
 
   /// Whether this wire starts at an initial/history marker.
   final bool isStartMarker;
+
+  /// Whether this wire targets a top-left header crown initial pin.
+  final bool isCrownInitial;
+
+  /// Whether this wire is a short stub from an EntryPoint diamond into a Rank
+  /// `-1` branch sub-row pill.
+  final bool isEntrySubStub;
 
   /// Optional pill label text placed along the wire.
   final String? labelText;
@@ -66,30 +73,13 @@ final class RouteRequest {
     required this.fromRank,
     required this.toRank,
     required this.color,
-    this.isDashed = false,
+    this.strokeStyle = .solid,
     this.isBackEdge = false,
     this.isStartMarker = false,
+    this.isCrownInitial = false,
+    this.isEntrySubStub = false,
     this.labelText,
   });
-
-  /// Returns a copy with updated endpoint coordinates after corridor expansion.
-  RouteRequest withPositions(Vec2 nextFrom, Vec2 nextTo) => RouteRequest(
-    id: id,
-    chainGroupId: chainGroupId,
-    fromSocketId: fromSocketId,
-    toSocketId: toSocketId,
-    fromCardId: fromCardId,
-    toCardId: toCardId,
-    fromPos: nextFrom,
-    toPos: nextTo,
-    fromRank: fromRank,
-    toRank: toRank,
-    color: color,
-    isDashed: isDashed,
-    isBackEdge: isBackEdge,
-    isStartMarker: isStartMarker,
-    labelText: labelText,
-  );
 }
 
 /// An obstacle card box inside a container scope.
@@ -115,16 +105,9 @@ final class CorridorPlan {
   /// Extra width to add to each vertical gutter `0..numRanks`.
   final List<double> gutterExtras;
 
-  /// Internal detour decisions preserved for the final emission pass.
   final Map<String, _DetourChoice> _detours;
-
-  /// Track assignments for the top horizontal corridor.
   final TrackAssignment _topTracks;
-
-  /// Track assignments for the bottom horizontal corridor.
   final TrackAssignment _bottomTracks;
-
-  /// Track assignments for each vertical gutter `0..numRanks`.
   final List<TrackAssignment> _gutterTracks;
 
   const CorridorPlan._({
@@ -153,6 +136,26 @@ final class _DetourChoice {
   });
 }
 
+final class _DetourCandidate {
+  final RouteRequest req;
+  final int srcGutter;
+  final int dstGutter;
+  final double minX;
+  final double maxX;
+  final double topCost;
+  final double bottomCost;
+
+  const _DetourCandidate({
+    required this.req,
+    required this.srcGutter,
+    required this.dstGutter,
+    required this.minX,
+    required this.maxX,
+    required this.topCost,
+    required this.bottomCost,
+  });
+}
+
 /// Routes container wires using direct S-curves and 1D-tracked C1 detours.
 final class WireRouter {
   /// Typography and spacing constants.
@@ -161,8 +164,8 @@ final class WireRouter {
   /// Creates a [WireRouter].
   const WireRouter({this.metrics = const LayoutMetrics()});
 
-  /// Classifies wires and computes 1D corridor track assignments and required
-  /// container expansions.
+  /// Classifies wires, jointly scores top vs. bottom corridors to minimize
+  /// crossings + Manhattan length, and computes 1D track expansions.
   CorridorPlan plan({
     required List<RouteRequest> requests,
     required List<RouteObstacle> obstacles,
@@ -171,42 +174,47 @@ final class WireRouter {
     required double contentTop,
     required double contentBottom,
   }) {
-    final detours = <String, _DetourChoice>{};
+    final candidates = <_DetourCandidate>[];
+    for (final req in requests) {
+      if (_canUseDirectPath(req, obstacles)) continue;
+      candidates.add(
+        _buildDetourCandidate(
+          req: req,
+          rankCount: rankCount,
+          gutterBaseX: gutterBaseX,
+          contentTop: contentTop,
+          contentBottom: contentBottom,
+        ),
+      );
+    }
+
+    final detours = _assignCorridorSides(candidates);
     final topIntervals = <TrackInterval>[];
     final bottomIntervals = <TrackInterval>[];
     final gutterIntervals = [
       for (var g = 0; g <= rankCount; g++) <TrackInterval>[],
     ];
 
-    for (final req in requests) {
-      if (_canUseDirectSCurve(req, obstacles)) continue;
-
-      final choice = _chooseDetour(
-        req: req,
-        obstacles: obstacles,
-        rankCount: rankCount,
-        contentTop: contentTop,
-        contentBottom: contentBottom,
-      );
-      detours[req.id] = choice;
-
+    for (final cand in candidates) {
+      final choice = detours[cand.req.id]!;
       final estY = choice.useTopCorridor
           ? contentTop - metrics.corridorPad
           : contentBottom + metrics.corridorPad;
-      final srcX = gutterBaseX[choice.srcGutter];
-      final dstX = gutterBaseX[choice.dstGutter];
-
-      final hInterval = TrackInterval(id: req.id, a: srcX, b: dstX);
+      final hInterval = TrackInterval(
+        id: cand.req.id,
+        a: cand.minX,
+        b: cand.maxX,
+      );
       if (choice.useTopCorridor) {
         topIntervals.add(hInterval);
       } else {
         bottomIntervals.add(hInterval);
       }
       gutterIntervals[choice.srcGutter].add(
-        TrackInterval(id: '${req.id}:src', a: req.fromPos.y, b: estY),
+        TrackInterval(id: '${cand.req.id}:src', a: cand.req.fromPos.y, b: estY),
       );
       gutterIntervals[choice.dstGutter].add(
-        TrackInterval(id: '${req.id}:dst', a: estY, b: req.toPos.y),
+        TrackInterval(id: '${cand.req.id}:dst', a: estY, b: cand.req.toPos.y),
       );
     }
 
@@ -216,17 +224,13 @@ final class WireRouter {
       for (final list in gutterIntervals) assignTracks(list),
     ];
 
-    final topExtra = _corridorHeight(topTracks.trackCount);
-    final bottomExtra = _corridorHeight(bottomTracks.trackCount);
-    final gutterExtras = <double>[
-      for (var g = 0; g <= rankCount; g++)
-        _gutterExtra(g, rankCount, gutterTracks[g].trackCount),
-    ];
-
     return CorridorPlan._(
-      topExtra: topExtra,
-      bottomExtra: bottomExtra,
-      gutterExtras: gutterExtras,
+      topExtra: _corridorHeight(topTracks.trackCount),
+      bottomExtra: _corridorHeight(bottomTracks.trackCount),
+      gutterExtras: [
+        for (var g = 0; g <= rankCount; g++)
+          _gutterExtra(g, rankCount, gutterTracks[g].trackCount),
+      ],
       detours: detours,
       topTracks: topTracks,
       bottomTracks: bottomTracks,
@@ -234,67 +238,32 @@ final class WireRouter {
     );
   }
 
-  /// Emits final C1-smooth [WireNoodle] paths using the post-expansion
-  /// coordinates from [plan].
+  /// Emits final C1-smooth [WireNoodle] paths using post-expansion coordinates
+  /// and ordered fan-in slots for multi-incoming West intake bars.
   List<WireNoodle> emit({
     required CorridorPlan plan,
     required List<RouteRequest> requests,
     required List<double> gutterCenterX,
     required double contentTop,
     required double contentBottom,
+    Map<String, SocketPort> socketsById = const {},
   }) {
+    final slotTargets = _assignIntakeSlots(requests, plan, socketsById);
     final placedLabels = <Rect2D>[];
     final result = <WireNoodle>[];
 
     for (final req in requests) {
+      final targetPos = slotTargets[req.id] ?? req.toPos;
       final detour = plan._detours[req.id];
-      final List<CubicSegment> segments;
-      final Vec2 labelAnchor;
-
-      if (detour == null) {
-        final curve = _directSCurve(
-          req.fromPos,
-          req.toPos,
-          isStartMarker: req.isStartMarker,
-        );
-        segments = [curve];
-        labelAnchor = curve.pointAt(0.5);
-      } else {
-        final hTrack = detour.useTopCorridor
-            ? plan._topTracks.trackOf(req.id)
-            : plan._bottomTracks.trackOf(req.id);
-        final corridorY = detour.useTopCorridor
-            ? contentTop - metrics.corridorPad - hTrack * metrics.trackSpacing
-            : contentBottom +
-                  metrics.corridorPad +
-                  hTrack * metrics.trackSpacing;
-
-        var srcX = _trackX(
-          gutterCenterX[detour.srcGutter],
-          plan._gutterTracks[detour.srcGutter],
-          '${req.id}:src',
-        );
-        // When a cross-level wire starts deep inside a composite container,
-        // drop vertically right after its own card instead of cutting
-        // horizontally across inner siblings toward the outer container gutter.
-        if (srcX - req.fromPos.x > 72) {
-          srcX = req.fromPos.x + 22 + plan._gutterTracks[detour.srcGutter].trackOf('${req.id}:src') * 6;
-        }
-        final dstX = _trackX(
-          gutterCenterX[detour.dstGutter],
-          plan._gutterTracks[detour.dstGutter],
-          '${req.id}:dst',
-        );
-
-        segments = _buildDetourSegments(
-          from: req.fromPos,
-          to: req.toPos,
-          srcAlleyX: srcX,
-          dstAlleyX: dstX,
-          corridorY: corridorY,
-        );
-        labelAnchor = Vec2((srcX + dstX) / 2, corridorY);
-      }
+      final (segments, labelAnchor) = _emitWireGeometry(
+        req: req,
+        toPos: targetPos,
+        detour: detour,
+        plan: plan,
+        gutterCenterX: gutterCenterX,
+        contentTop: contentTop,
+        contentBottom: contentBottom,
+      );
 
       final label = _placeWireLabel(
         req.labelText,
@@ -310,8 +279,8 @@ final class WireRouter {
           fromSocketId: req.fromSocketId,
           toSocketId: req.toSocketId,
           color: req.color,
-          strokeWidth: req.isStartMarker ? 1.8 : 2.1,
-          isDashed: req.isDashed,
+          strokeWidth: req.isStartMarker || req.isEntrySubStub ? 1.8 : 2.1,
+          strokeStyle: req.strokeStyle,
           label: label,
           segments: segments,
         ),
@@ -321,11 +290,120 @@ final class WireRouter {
     return result;
   }
 
-  bool _canUseDirectSCurve(RouteRequest req, List<RouteObstacle> obstacles) {
+  (List<CubicSegment>, Vec2) _emitWireGeometry({
+    required RouteRequest req,
+    required Vec2 toPos,
+    required _DetourChoice? detour,
+    required CorridorPlan plan,
+    required List<double> gutterCenterX,
+    required double contentTop,
+    required double contentBottom,
+  }) {
+    if (req.isCrownInitial) {
+      final curve = _crownInitialCurve(req.fromPos, toPos);
+      return ([curve], curve.pointAt(0.45));
+    }
+    if (req.isEntrySubStub) {
+      final curve = _shortStubCurve(req.fromPos, toPos);
+      return ([curve], curve.pointAt(0.5));
+    }
+    if (detour == null) {
+      final curve = _directSCurve(
+        req.fromPos,
+        toPos,
+        isStartMarker: req.isStartMarker,
+      );
+      if (req.isStartMarker && req.strokeStyle == .historyDotted) {
+        return ([curve], Vec2(req.fromPos.x, req.fromPos.y - 21));
+      }
+      if (req.fromSocketId.startsWith('ep:') && req.labelText != null) {
+        return ([curve], curve.pointAt(0.66));
+      }
+      return ([curve], curve.pointAt(0.5));
+    }
+
+    final hTrack = detour.useTopCorridor
+        ? plan._topTracks.trackOf(req.id)
+        : plan._bottomTracks.trackOf(req.id);
+    final corridorY = detour.useTopCorridor
+        ? contentTop - metrics.corridorPad - hTrack * metrics.trackSpacing
+        : contentBottom + metrics.corridorPad + hTrack * metrics.trackSpacing;
+
+    var srcX = _trackX(
+      gutterCenterX[detour.srcGutter],
+      plan._gutterTracks[detour.srcGutter],
+      '${req.id}:src',
+    );
+    if (srcX - req.fromPos.x > 72) {
+      final track = plan._gutterTracks[detour.srcGutter].trackOf(
+        '${req.id}:src',
+      );
+      srcX = req.fromPos.x + 22 + track * 6;
+    }
+    final dstX = _trackX(
+      gutterCenterX[detour.dstGutter],
+      plan._gutterTracks[detour.dstGutter],
+      '${req.id}:dst',
+    );
+
+    final segments = _buildDetourSegments(
+      from: req.fromPos,
+      to: toPos,
+      srcAlleyX: srcX,
+      dstAlleyX: dstX,
+      corridorY: corridorY,
+    );
+    return (segments, Vec2((srcX + dstX) / 2, corridorY));
+  }
+
+  Map<String, Vec2> _assignIntakeSlots(
+    List<RouteRequest> requests,
+    CorridorPlan plan,
+    Map<String, SocketPort> socketsById,
+  ) {
+    final grouped = <String, List<RouteRequest>>{};
+    for (final req in requests) {
+      final sock = socketsById[req.toSocketId];
+      if (sock != null &&
+          sock.shape == .intakePillBar &&
+          sock.barHeight != null) {
+        (grouped[req.toSocketId] ??= []).add(req);
+      }
+    }
+
+    final slots = <String, Vec2>{};
+    for (final MapEntry(key: socketId, value: incoming) in grouped.entries) {
+      final sock = socketsById[socketId]!;
+      incoming.sort((a, b) => _intakeOrderKey(a, plan).compareTo(
+        _intakeOrderKey(b, plan),
+      ));
+      final usable = math.max(4.0, sock.barHeight! - 8.0);
+      final topY = sock.center.y - usable / 2;
+      for (var i = 0; i < incoming.length; i++) {
+        final t = incoming.length == 1 ? 0.5 : i / (incoming.length - 1);
+        slots[incoming[i].id] = Vec2(sock.center.x, topY + t * usable);
+      }
+    }
+    return slots;
+  }
+
+  double _intakeOrderKey(RouteRequest req, CorridorPlan plan) {
+    final detour = plan._detours[req.id];
+    if (detour == null) return req.fromPos.y;
+    if (detour.useTopCorridor) {
+      final track = plan._topTracks.trackOf(req.id);
+      return -10_000.0 - track * 100.0;
+    }
+    final track = plan._bottomTracks.trackOf(req.id);
+    return 10_000.0 + track * 100.0;
+  }
+
+  bool _canUseDirectPath(RouteRequest req, List<RouteObstacle> obstacles) {
+    if (req.isCrownInitial || req.isEntrySubStub) return true;
     if (req.isBackEdge) return false;
     final dx = req.toPos.x - req.fromPos.x;
     if (req.isStartMarker && dx > 4) return true;
-    if (dx <= 32) return false;
+    if (dx <= 28) return false;
 
     final curve = _directSCurve(req.fromPos, req.toPos);
     for (final obstacle in obstacles) {
@@ -338,6 +416,155 @@ final class WireRouter {
       }
     }
     return true;
+  }
+
+  _DetourCandidate _buildDetourCandidate({
+    required RouteRequest req,
+    required int rankCount,
+    required List<double> gutterBaseX,
+    required double contentTop,
+    required double contentBottom,
+  }) {
+    final srcGutter = _sourceGutter(req.fromRank, rankCount);
+    final dstGutter = _targetGutter(req.toRank, rankCount);
+    final srcX = gutterBaseX[srcGutter];
+    final dstX = gutterBaseX[dstGutter];
+
+    final topEst = contentTop - metrics.corridorPad;
+    final bottomEst = contentBottom + metrics.corridorPad;
+    final rawTop =
+        (req.fromPos.y - topEst).abs() + (req.toPos.y - topEst).abs();
+    final rawBottom =
+        (req.fromPos.y - bottomEst).abs() + (req.toPos.y - bottomEst).abs();
+
+    final isLoopback = req.isBackEdge || req.toPos.x <= req.fromPos.x + 28;
+    return _DetourCandidate(
+      req: req,
+      srcGutter: srcGutter,
+      dstGutter: dstGutter,
+      minX: math.min(srcX, dstX),
+      maxX: math.max(srcX, dstX),
+      topCost: rawTop + (isLoopback ? 18.0 : 0.0),
+      bottomCost: rawBottom + (isLoopback ? 0.0 : 18.0),
+    );
+  }
+
+  Map<String, _DetourChoice> _assignCorridorSides(
+    List<_DetourCandidate> candidates,
+  ) {
+    if (candidates.isEmpty) return const {};
+    if (candidates.length <= 10) {
+      return _assignCorridorsExact(candidates);
+    }
+    return _assignCorridorsGreedy(candidates);
+  }
+
+  Map<String, _DetourChoice> _assignCorridorsExact(
+    List<_DetourCandidate> candidates,
+  ) {
+    final count = candidates.length;
+    final totalMasks = 1 << count;
+    var bestMask = 0;
+    var bestScore = double.infinity;
+
+    for (var mask = 0; mask < totalMasks; mask++) {
+      final score = _scoreCorridorMask(candidates, mask);
+      if (score < bestScore) {
+        bestScore = score;
+        bestMask = mask;
+      }
+    }
+
+    return {
+      for (var i = 0; i < count; i++)
+        candidates[i].req.id: _DetourChoice(
+          srcGutter: candidates[i].srcGutter,
+          dstGutter: candidates[i].dstGutter,
+          useTopCorridor: (bestMask & (1 << i)) != 0,
+        ),
+    };
+  }
+
+  double _scoreCorridorMask(List<_DetourCandidate> candidates, int mask) {
+    var score = 0.0;
+    final count = candidates.length;
+    for (var i = 0; i < count; i++) {
+      final useTopI = (mask & (1 << i)) != 0;
+      score += useTopI ? candidates[i].topCost : candidates[i].bottomCost;
+      for (var j = i + 1; j < count; j++) {
+        final useTopJ = (mask & (1 << j)) != 0;
+        if (useTopI == useTopJ && _staggers(candidates[i], candidates[j])) {
+          score += 220.0;
+        }
+      }
+    }
+    return score;
+  }
+
+  Map<String, _DetourChoice> _assignCorridorsGreedy(
+    List<_DetourCandidate> candidates,
+  ) {
+    final topChosen = <_DetourCandidate>[];
+    final bottomChosen = <_DetourCandidate>[];
+    final result = <String, _DetourChoice>{};
+
+    for (final cand in candidates) {
+      final topPenalty = _countStaggers(cand, topChosen) * 220.0;
+      final bottomPenalty = _countStaggers(cand, bottomChosen) * 220.0;
+      final useTop = cand.topCost + topPenalty <= cand.bottomCost + bottomPenalty;
+      if (useTop) {
+        topChosen.add(cand);
+      } else {
+        bottomChosen.add(cand);
+      }
+      result[cand.req.id] = _DetourChoice(
+        srcGutter: cand.srcGutter,
+        dstGutter: cand.dstGutter,
+        useTopCorridor: useTop,
+      );
+    }
+    return result;
+  }
+
+  int _countStaggers(_DetourCandidate cand, List<_DetourCandidate> others) {
+    var count = 0;
+    for (final other in others) {
+      if (_staggers(cand, other)) count++;
+    }
+    return count;
+  }
+
+  bool _staggers(_DetourCandidate a, _DetourCandidate b) {
+    const eps = 2.0;
+    final aBeforeB =
+        a.minX + eps < b.minX &&
+        b.minX + eps < a.maxX &&
+        a.maxX + eps < b.maxX;
+    final bBeforeA =
+        b.minX + eps < a.minX &&
+        a.minX + eps < b.maxX &&
+        b.maxX + eps < a.maxX;
+    return aBeforeB || bBeforeA;
+  }
+
+  CubicSegment _crownInitialCurve(Vec2 from, Vec2 to) {
+    final dy = to.y - from.y;
+    return CubicSegment(
+      p0: from,
+      c1: Vec2(to.x, from.y),
+      c2: Vec2(to.x, from.y + dy * 0.55),
+      p3: to,
+    );
+  }
+
+  CubicSegment _shortStubCurve(Vec2 from, Vec2 to) {
+    final dx = math.max(8.0, (to.x - from.x) * 0.55);
+    return CubicSegment(
+      p0: from,
+      c1: Vec2(from.x + dx, from.y),
+      c2: Vec2(to.x - dx, to.y),
+      p3: to,
+    );
   }
 
   CubicSegment _directSCurve(
@@ -354,34 +581,6 @@ final class WireRouter {
       c1: Vec2(from.x + delta, from.y),
       c2: Vec2(to.x - delta, to.y),
       p3: to,
-    );
-  }
-
-  _DetourChoice _chooseDetour({
-    required RouteRequest req,
-    required List<RouteObstacle> obstacles,
-    required int rankCount,
-    required double contentTop,
-    required double contentBottom,
-  }) {
-    final srcGutter = _sourceGutter(req.fromRank, rankCount);
-    final dstGutter = _targetGutter(req.toRank, rankCount);
-
-    final topEst = contentTop - metrics.corridorPad;
-    final bottomEst = contentBottom + metrics.corridorPad;
-    final topCost = (req.fromPos.y - topEst).abs() + (req.toPos.y - topEst).abs();
-    final bottomCost =
-        (req.fromPos.y - bottomEst).abs() + (req.toPos.y - bottomEst).abs();
-
-    final isLoopback = req.isBackEdge || req.toPos.x <= req.fromPos.x + 32;
-    final useTop = isLoopback
-        ? topCost + 48 < bottomCost
-        : topCost <= bottomCost + 24;
-
-    return _DetourChoice(
-      srcGutter: srcGutter,
-      dstGutter: dstGutter,
-      useTopCorridor: useTop,
     );
   }
 
@@ -417,8 +616,8 @@ final class WireRouter {
   ) {
     if (assignment.trackCount <= 1) return gutterCenter;
     final track = assignment.trackOf(intervalId);
-    final offset = (track - (assignment.trackCount - 1) / 2.0) *
-        metrics.trackSpacing;
+    final offset =
+        (track - (assignment.trackCount - 1) / 2.0) * metrics.trackSpacing;
     return gutterCenter + offset;
   }
 
@@ -440,14 +639,19 @@ final class WireRouter {
     final dy1 = corridorY - from.y;
     final sy1 = dy1 >= 0 ? 1.0 : -1.0;
     final ry1 = math.min(maxR, dy1.abs() * 0.45);
-    final rCorner1 = math.min(maxR, math.min(dy1.abs() * 0.45, horizSpan * 0.45));
+    final rCorner1 = math.min(
+      maxR,
+      math.min(dy1.abs() * 0.45, horizSpan * 0.45),
+    );
 
     final dy2 = to.y - corridorY;
     final sy2 = dy2 >= 0 ? 1.0 : -1.0;
     final ry2 = math.min(maxR, dy2.abs() * 0.45);
-    final rCorner2 = math.min(maxR, math.min(dy2.abs() * 0.45, horizSpan * 0.45));
+    final rCorner2 = math.min(
+      maxR,
+      math.min(dy2.abs() * 0.45, horizSpan * 0.45),
+    );
 
-    // 1. Socket exit S-bend into source vertical alley.
     final pAlleyStart = Vec2(safeSrcX, from.y + sy1 * ry1);
     final exitDx = safeSrcX - from.x;
     segments.add(
@@ -459,13 +663,11 @@ final class WireRouter {
       ),
     );
 
-    // 2. Source vertical alley straight run.
     final pTurn1Start = Vec2(safeSrcX, corridorY - sy1 * rCorner1);
     if ((pTurn1Start.y - pAlleyStart.y).abs() > 0.5) {
       segments.add(CubicSegment.line(pAlleyStart, pTurn1Start));
     }
 
-    // 3. C1 smooth 90-degree bend onto horizontal corridor.
     final pTurn1End = Vec2(safeSrcX + sx * rCorner1, corridorY);
     segments.add(
       _cornerBend(
@@ -475,13 +677,11 @@ final class WireRouter {
       ),
     );
 
-    // 4. Horizontal corridor straight run.
     final pTurn2Start = Vec2(safeDstX - sx * rCorner2, corridorY);
     if ((pTurn2Start.x - pTurn1End.x).abs() > 0.5) {
       segments.add(CubicSegment.line(pTurn1End, pTurn2Start));
     }
 
-    // 5. C1 smooth 90-degree bend into target vertical alley.
     final pTurn2End = Vec2(safeDstX, corridorY + sy2 * rCorner2);
     segments.add(
       _cornerBend(
@@ -491,13 +691,11 @@ final class WireRouter {
       ),
     );
 
-    // 6. Target vertical alley straight run.
     final pEntryStart = Vec2(safeDstX, to.y - sy2 * ry2);
     if ((pEntryStart.y - pTurn2End.y).abs() > 0.5) {
       segments.add(CubicSegment.line(pTurn2End, pEntryStart));
     }
 
-    // 7. Smooth socket entry into West target socket.
     final entryDx = to.x - safeDstX;
     segments.add(
       CubicSegment(

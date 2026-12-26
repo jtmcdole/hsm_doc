@@ -1,0 +1,27 @@
+machine: TransitionKinds
+initial: active
+
+states:
+  active:
+    initial: standby
+    entry: initSession
+    do: pollHeartbeat
+    exit: closeSession
+    defer: [refresh, sync]
+    on:
+      ping: { guard: isHealthy, action: sendPong }
+      softReset: { to: standby, kind: local, action: logLocalDown }
+      hardReset: { to: active, kind: external, action: logExternalSelf }
+      shutdown: { to: offline, kind: external, action: disconnect }
+    states:
+      standby:
+        on:
+          arm: { to: armed, kind: external }
+      armed:
+        on:
+          recenter: { to: active, kind: local, action: logLocalUp }
+          disarm: { to: standby, kind: local }
+
+  offline:
+    on:
+      boot: { to: active, kind: external }

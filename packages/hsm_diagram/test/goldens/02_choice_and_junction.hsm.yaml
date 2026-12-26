@@ -1,0 +1,41 @@
+machine: ChoiceAndJunction
+initial: intake
+
+states:
+  intake:
+    on:
+      evaluate: staticGate
+      inspect: dynamicBranch
+
+  staticGate:
+    type: junction
+    branches:
+      - { guard: hasToken, to: tierCheck }
+    else: { to: denied, action: logMissingToken }
+
+  tierCheck:
+    type: junction
+    branches:
+      - { guard: isPremium, to: expressLane, action: reserveVip }
+    else: standardLane
+
+  dynamicBranch:
+    type: choice
+    branches:
+      - { guard: scoreHigh, to: expressLane }
+      - { guard: scoreMedium, to: standardLane }
+    else: { to: denied, action: flagLowScore }
+
+  expressLane:
+    color: teal
+    on:
+      done: intake
+
+  standardLane:
+    on:
+      done: intake
+
+  denied:
+    color: red
+    on:
+      retry: intake

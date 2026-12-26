@@ -115,7 +115,7 @@ StateNode _$StateNodeFromJson(Map json) => $checkedCreate('StateNode', json, (
   final val = StateNode(
     type: $checkedConvert(
       'type',
-      (v) => $enumDecodeNullable(_$NodeKindEnumMap, v),
+      (v) => const NodeKindConverter().fromJson(v as String?),
     ),
     label: $checkedConvert('label', (v) => v as String?),
     color: $checkedConvert('color', (v) => v as String?),
@@ -184,7 +184,7 @@ StateNode _$StateNodeFromJson(Map json) => $checkedCreate('StateNode', json, (
 }, fieldKeyMap: const {'doActivity': 'do', 'elseBranch': 'else'});
 
 Map<String, dynamic> _$StateNodeToJson(StateNode instance) => <String, dynamic>{
-  'type': _$NodeKindEnumMap[instance.type],
+  'type': const NodeKindConverter().toJson(instance.type),
   'label': instance.label,
   'color': instance.color,
   'collapsed': instance.collapsed,
@@ -210,17 +210,6 @@ Map<String, dynamic> _$StateNodeToJson(StateNode instance) => <String, dynamic>{
   'targets': const TransitionListConverter().toJson(instance.targets),
   'states': const StateMapConverter().toJson(instance.states),
   'regions': const StateMapConverter().toJson(instance.regions),
-};
-
-const _$NodeKindEnumMap = {
-  NodeKind.composite: 'composite',
-  NodeKind.parallel: 'parallel',
-  NodeKind.choice: 'choice',
-  NodeKind.junction: 'junction',
-  NodeKind.fork: 'fork',
-  NodeKind.join: 'join',
-  NodeKind.finish: 'finish',
-  NodeKind.terminate: 'terminate',
 };
 
 TransitionSpec _$TransitionSpecFromJson(Map json) =>
@@ -297,3 +286,14 @@ Map<String, dynamic> _$HistoryDefaultSpecToJson(HistoryDefaultSpec instance) =>
       'entry': instance.entry,
       'action': instance.action,
     };
+
+const _$NodeKindEnumMap = {
+  NodeKind.composite: 'composite',
+  NodeKind.parallel: 'parallel',
+  NodeKind.choice: 'choice',
+  NodeKind.junction: 'junction',
+  NodeKind.fork: 'fork',
+  NodeKind.join: 'join',
+  NodeKind.finish: 'finish',
+  NodeKind.terminate: 'terminate',
+};

@@ -1,0 +1,51 @@
+machine: ParallelSyncBarriers
+initial: standby
+
+states:
+  standby:
+    on:
+      launchDefault: { to: cluster, entry: bootAll, kind: external }
+      launchFast: { to: cluster, entry: fast, kind: external }
+
+  cluster:
+    type: parallel
+    entry: allocateNodes
+    exit: releaseNodes
+    entryPoints:
+      bootAll: default
+      fast:
+        - buildFast
+        - verifyFast
+    exitPoints:
+      synced: { to: live, guard: quorumMet, action: cutoverTraffic }
+      abort: { to: rolledBack, action: drainCluster }
+    regions:
+      buildRegion:
+        initial: buildCold
+        states:
+          buildCold:
+          buildFast:
+            on:
+              buildOk: { exit: synced }
+              failBuild: { exit: abort }
+      verifyRegion:
+        initial: verifyCold
+        states:
+          verifyCold:
+          verifyFast:
+            on:
+              verifyOk: { exit: synced }
+      metricsRegion:
+        initial: sampling
+        states:
+          sampling:
+
+  live:
+    color: green
+    on:
+      retire: { to: standby, kind: external }
+
+  rolledBack:
+    color: red
+    on:
+      retry: { to: standby, kind: external }

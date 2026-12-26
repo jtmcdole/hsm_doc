@@ -1,0 +1,95 @@
+machine: KitchenSink
+initial: boot
+
+states:
+  boot:
+    entry: initRuntime
+    after:
+      5s: { to: authGate, action: autoProbe, kind: external }
+    on:
+      login: { to: authGate, kind: external }
+      resume: { to: workspace, history: shallow, kind: external }
+      deepResume: { to: workspace, history: deep, kind: external }
+
+  authGate:
+    type: junction
+    branches:
+      - { guard: hasValidJwt, to: workspace, entry: warm }
+    else: { to: workspace, entry: defStart }
+
+  workspace:
+    color: blue
+    initial: idleMode
+    entry: openWorkspace
+    do: syncDaemon
+    exit: closeWorkspace
+    defer: [notify]
+    shallowHistoryDefault: idleMode
+    deepHistoryDefault: { to: editMode, action: reopenLast }
+    entryPoints:
+      defStart: default
+      warm:
+        - { to: editMode, guard: hasDraft }
+        - idleMode
+    exitPoints:
+      submit: { to: riskCheck, action: packagePayload }
+      cancel: { to: boot, action: discardDraft }
+    on:
+      heartbeat: { guard: online, action: sendAck }
+      softReset: { to: idleMode, kind: local, action: clearSelection }
+    states:
+      idleMode:
+        on:
+          open: { to: editMode, kind: external }
+      editMode:
+        on:
+          publish: { exit: submit }
+          abort: { exit: cancel }
+
+  riskCheck:
+    type: choice
+    branches:
+      - { guard: lowRisk, to: dispatchFork }
+    else: { to: panicStop, action: tripKillSwitch }
+
+  dispatchFork:
+    type: fork
+    targets:
+      - runChecks
+      - stageFiles
+
+  releaseCluster:
+    type: parallel
+    entryPoints:
+      fast:
+        - runChecks
+        - stageFiles
+    exitPoints:
+      promoted: { to: done, guard: allGreen, action: swapProd }
+      halt: { to: panicStop, action: rollback }
+    regions:
+      qaRegion:
+        initial: runChecks
+        states:
+          runChecks:
+            on:
+              qaPass: { exit: promoted }
+              qaFail: { exit: halt }
+            completion: joinAll
+      deployRegion:
+        initial: stageFiles
+        states:
+          stageFiles:
+            on:
+              staged: { exit: promoted }
+            completion: joinAll
+
+  joinAll:
+    type: join
+    else: { to: done, action: finalizeAudit }
+
+  done:
+    type: final
+
+  panicStop:
+    type: terminate

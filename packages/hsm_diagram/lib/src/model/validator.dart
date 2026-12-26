@@ -290,8 +290,32 @@ final class HsmValidator {
     Map<String, String?> parentById,
     List<Diagnostic> diagnostics,
   ) {
+    _validateEntryPoints(id, node, nodesById, parentById, diagnostics);
+    _validateExitPoints(id, node, nodesById, parentById, diagnostics);
+  }
+
+  void _validateEntryPoints(
+    String id,
+    StateNode node,
+    Map<String, StateNode> nodesById,
+    Map<String, String?> parentById,
+    List<Diagnostic> diagnostics,
+  ) {
     for (final MapEntry(:key, :value) in node.entryPoints.entries) {
-      if (value.isDefaultEntry) continue;
+      if (value.isDefaultEntry) {
+        if (node.effectiveType == .composite && node.initial == null) {
+          diagnostics.add(
+            Diagnostic(
+              severity: .error,
+              stateId: id,
+              message:
+                  'Default-entry EntryPoint "$key" requires composite state '
+                  '"$id" to declare "initial".',
+            ),
+          );
+        }
+        continue;
+      }
       if (value.branches.isEmpty) {
         diagnostics.add(
           Diagnostic(
@@ -313,6 +337,15 @@ final class HsmValidator {
         );
       }
     }
+  }
+
+  void _validateExitPoints(
+    String id,
+    StateNode node,
+    Map<String, StateNode> nodesById,
+    Map<String, String?> parentById,
+    List<Diagnostic> diagnostics,
+  ) {
     for (final MapEntry(:key, :value) in node.exitPoints.entries) {
       if (value.isDefaultEntry) {
         diagnostics.add(

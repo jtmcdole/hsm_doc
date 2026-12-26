@@ -1,0 +1,30 @@
+machine: HistoryShallowDeep
+initial: docked
+
+states:
+  docked:
+    on:
+      resumeShallow: { to: playback, history: shallow, kind: external }
+      resumeDeep: { to: playback, history: deep, kind: external }
+      freshStart: { to: playback, kind: external }
+
+  playback:
+    color: teal
+    initial: buffering
+    shallowHistoryDefault: buffering
+    deepHistoryDefault: { to: streaming, action: seekSavedFrame }
+    on:
+      dock: { to: docked, kind: external }
+    states:
+      buffering:
+        on:
+          ready: { to: streaming, kind: external }
+      streaming:
+        initial: normalSpeed
+        states:
+          normalSpeed:
+            on:
+              fastForward: { to: scrubbing, kind: local }
+          scrubbing:
+            on:
+              play: { to: normalSpeed, kind: local }

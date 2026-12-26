@@ -21,3 +21,14 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: HsmSans
+      fonts:
+        - asset: fonts/DejaVuSans.ttf
+        - asset: fonts/DejaVuSans-Bold.ttf
+          weight: 700
+    - family: HsmMono
+      fonts:
+        - asset: fonts/DejaVuSansMono.ttf
+        - asset: fonts/DejaVuSansMono-Bold.ttf
+          weight: 700

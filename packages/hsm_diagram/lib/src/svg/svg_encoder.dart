@@ -1,16 +1,32 @@
 import 'dart:math' as math;
 
+import '../layout/metrics.dart';
 import '../scene/geometry.dart';
 import '../scene/palette.dart';
 import '../scene/scene.dart';
 
 /// Encodes a [PositionedScene] into a standalone Blender-styled SVG document.
+///
+/// Every `<text>` and `<tspan>` element emits explicit `fill`, `font-family`,
+/// `font-size`, and `dominant-baseline` attributes so glyphs render visibly
+/// across browsers, GitHub previews, Inkscape, librsvg, and SVG libraries
+/// without relying on CSS `<style>` inheritance.
 final class SvgEncoder {
   /// Whether to render the dark workspace minor/major background grid.
   final bool showGrid;
 
+  final LayoutMetrics _metrics;
+
   /// Creates an [SvgEncoder].
-  const SvgEncoder({this.showGrid = true});
+  const SvgEncoder({
+    this.showGrid = true,
+    LayoutMetrics metrics = const LayoutMetrics(),
+  }) : _metrics = metrics;
+
+  static const _sansFont =
+      "Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+  static const _monoFont =
+      "'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace";
 
   /// Serializes [scene] into a complete, standalone SVG 1.1 XML string.
   String encode(PositionedScene scene) {
@@ -59,13 +75,6 @@ final class SvgEncoder {
     final minor = _fmt(canvas.minorGridSpacing);
     final major = _fmt(canvas.majorGridSpacing);
     buf.writeln('  <defs>');
-    buf.writeln('''
-    <style>
-      .hsm-title { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: ${ScenePalette.titleText}; }
-      .hsm-mono { font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace; }
-      .hsm-wire { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s ease; }
-      .hsm-wire:hover { filter: brightness(1.25); }
-    </style>''');
     buf.writeln(
       '    <filter id="card-shadow" x="-10%" y="-10%" width="125%" height="125%">',
     );
@@ -110,11 +119,12 @@ final class SvgEncoder {
       buf.writeln('  <rect width="$w" height="$h" fill="url(#grid-major)"/>');
     }
     if (scene.title case final title? when title.isNotEmpty) {
+      final badgeW = _metrics.estimateTextWidth(title, fontSize: 13) + 46;
       buf.writeln(
         '  <g class="machine-title" transform="translate(24, 18)">',
       );
       buf.writeln(
-        '    <rect x="0" y="0" width="${_fmt(title.length * 8.6 + 26)}" '
+        '    <rect x="0" y="0" width="${_fmt(badgeW)}" '
         'height="28" rx="6" fill="#25282e" stroke="${ScenePalette.cardBorder}" '
         'stroke-width="1"/>',
       );
@@ -122,8 +132,9 @@ final class SvgEncoder {
         '    <circle cx="14" cy="14" r="4" fill="${ScenePalette.wireBorder}"/>',
       );
       buf.writeln(
-        '    <text x="25" y="18.5" class="hsm-title" font-size="13">'
-        '${_esc(title)}</text>',
+        '    <text x="25" y="14" font-family="$_sansFont" font-size="13" '
+        'font-weight="600" fill="${ScenePalette.titleText}" '
+        'dominant-baseline="central">${_esc(title)}</text>',
       );
       buf.writeln('  </g>');
     }
@@ -145,6 +156,7 @@ final class SvgEncoder {
     _writeCardHeader(buf, card);
     _writeLifecycleStrip(buf, card);
     _writeRegionBands(buf, card);
+    _writeEntrySubRows(buf, card);
     _writeHandlerStrip(buf, card);
 
     buf.writeln('    </g>');
@@ -165,10 +177,12 @@ final class SvgEncoder {
 
     final prefix = _headerPrefix(card);
     final titleX = r.left + 12;
-    final titleY = r.top + hh * 0.65;
+    final titleCy = r.top + hh / 2;
     buf.writeln(
-      '      <text x="${_fmt(titleX)}" y="${_fmt(titleY)}" '
-      'class="hsm-title" font-size="12.5">${_esc('$prefix${card.title}')}</text>',
+      '      <text x="${_fmt(titleX)}" y="${_fmt(titleCy)}" '
+      'font-family="$_sansFont" font-size="12.5" font-weight="600" '
+      'fill="${ScenePalette.titleText}" dominant-baseline="central">'
+      '${_esc('$prefix${card.title}')}</text>',
     );
 
     var rightX = r.right - 10;
@@ -183,10 +197,10 @@ final class SvgEncoder {
         'stroke="${ScenePalette.historyAccent}" stroke-width="1"/>',
       );
       buf.writeln(
-        '      <text x="${_fmt(rightX + bw / 2)}" y="${_fmt(r.top + 18.5)}" '
-        'text-anchor="middle" class="hsm-mono" font-size="10" '
-        'font-weight="600" fill="${ScenePalette.historyAccent}">'
-        '${_esc(badge)}</text>',
+        '      <text x="${_fmt(rightX + bw / 2)}" y="${_fmt(r.top + 15)}" '
+        'text-anchor="middle" font-family="$_monoFont" font-size="10" '
+        'font-weight="600" fill="${ScenePalette.historyAccent}" '
+        'dominant-baseline="central">${_esc(badge)}</text>',
       );
       rightX -= 5;
     }
@@ -198,12 +212,13 @@ final class SvgEncoder {
       buf.writeln(
         '      <rect x="${_fmt(rightX)}" y="${_fmt(r.top + 6)}" '
         'width="${_fmt(bw)}" height="18" rx="9" fill="#1b1d20" '
-        'fill-opacity="0.65"/>',
+        'fill-opacity="0.72"/>',
       );
       buf.writeln(
-        '      <text x="${_fmt(rightX + bw / 2)}" y="${_fmt(r.top + 18.5)}" '
-        'text-anchor="middle" class="hsm-mono" font-size="10" '
-        'fill="${ScenePalette.mutedText}">${_esc(tag)}</text>',
+        '      <text x="${_fmt(rightX + bw / 2)}" y="${_fmt(r.top + 15)}" '
+        'text-anchor="middle" font-family="$_monoFont" font-size="10" '
+        'fill="${ScenePalette.mutedText}" dominant-baseline="central">'
+        '${_esc(tag)}</text>',
       );
     }
   }
@@ -228,7 +243,7 @@ final class SvgEncoder {
         .entry => '▸',
         .doActivity => '↻',
         .exit => '✕',
-        .defer => '⏸',
+        .defer => '‖',
       };
       final accent = switch (row.kind) {
         .entry => ScenePalette.wireInitial,
@@ -236,14 +251,15 @@ final class SvgEncoder {
         .exit => ScenePalette.wireAbort,
         .defer => ScenePalette.historyAccent,
       };
-      final y = row.rect.centerY + 3.5;
+      final cy = row.rect.centerY;
       final x = row.rect.left + 12;
       buf.writeln(
-        '      <text x="${_fmt(x)}" y="${_fmt(y)}" class="hsm-mono" '
-        'font-size="11">'
+        '      <text x="${_fmt(x)}" y="${_fmt(cy)}" '
+        'font-family="$_monoFont" font-size="11" '
+        'fill="${ScenePalette.bodyText}" dominant-baseline="central">'
         '<tspan fill="$accent">$icon</tspan>'
         '<tspan fill="${ScenePalette.mutedText}"> ${_esc(row.prefix)} </tspan>'
-        '<tspan fill="${ScenePalette.bodyText}">${_esc(row.text)}</tspan>'
+        '<tspan fill="${ScenePalette.titleText}">${_esc(row.text)}</tspan>'
         '</text>',
       );
     }
@@ -253,9 +269,9 @@ final class SvgEncoder {
     for (final band in card.regionBands) {
       buf.writeln(
         '      <text x="${_fmt(band.labelX)}" '
-        'y="${_fmt(band.rect.top + 15)}" class="hsm-mono" font-size="10" '
-        'fill="${ScenePalette.mutedText}" opacity="0.85">'
-        '${_esc(band.title)}</text>',
+        'y="${_fmt(band.rect.top + 12)}" font-family="$_monoFont" '
+        'font-size="10" fill="${ScenePalette.mutedText}" '
+        'dominant-baseline="central">${_esc(band.title)}</text>',
       );
     }
     for (final y in card.dashedDividers) {
@@ -264,6 +280,24 @@ final class SvgEncoder {
         'x2="${_fmt(card.rect.right - 2)}" y2="${_fmt(y)}" '
         'stroke="${ScenePalette.parallelDivider}" stroke-width="1.25" '
         'stroke-dasharray="6 4"/>',
+      );
+    }
+  }
+
+  void _writeEntrySubRows(StringBuffer buf, CardBox card) {
+    for (final sub in card.entrySubRows) {
+      final r = sub.rect;
+      buf.writeln(
+        '      <rect x="${_fmt(r.left)}" y="${_fmt(r.top)}" '
+        'width="${_fmt(r.width)}" height="${_fmt(r.height)}" rx="4" '
+        'fill="${ScenePalette.wirePillSurface}" stroke="${sub.color}" '
+        'stroke-opacity="0.5" stroke-width="1"/>',
+      );
+      buf.writeln(
+        '      <text x="${_fmt(r.centerX)}" y="${_fmt(r.centerY)}" '
+        'text-anchor="middle" font-family="$_monoFont" font-size="10.2" '
+        'fill="${ScenePalette.titleText}" dominant-baseline="central">'
+        '${_esc(sub.text)}</text>',
       );
     }
   }
@@ -290,51 +324,110 @@ final class SvgEncoder {
     );
 
     for (final row in card.handlerRows) {
-      final y = row.rect.centerY + 3.5;
-      final x = row.rect.left + 12;
-      final spans = StringBuffer();
       if (row.isInternal) {
-        spans.write(
-          '<tspan fill="${ScenePalette.mutedText}">internally: </tspan>',
-        );
+        _writeInternalHandlerRow(buf, row);
+      } else {
+        _writeOutgoingHandlerRow(buf, row);
       }
+    }
+  }
+
+  void _writeInternalHandlerRow(StringBuffer buf, HandlerRow row) {
+    final pillX = row.rect.left + 8;
+    final pillY = row.rect.top + 2;
+    final pillW = math.max(24.0, row.rect.width - 16);
+    final pillH = row.rect.height - 4;
+
+    buf.writeln(
+      '      <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
+      'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
+      'fill="${ScenePalette.internalRowSurface}" '
+      'stroke="${ScenePalette.cardBorder}" stroke-opacity="0.45" '
+      'stroke-width="1"/>',
+    );
+    final spans = _handlerSpans(row, includeInternalPrefix: true);
+    buf.writeln(
+      '      <text x="${_fmt(pillX + 7)}" y="${_fmt(row.rect.centerY)}" '
+      'font-family="$_monoFont" font-size="10.8" '
+      'fill="${ScenePalette.titleText}" dominant-baseline="central">'
+      '$spans</text>',
+    );
+  }
+
+  void _writeOutgoingHandlerRow(StringBuffer buf, HandlerRow row) {
+    final parts = [
+      row.trigger,
+      if (row.guard case final g?) '[$g]',
+      if (row.action case final a?) '/ $a',
+    ];
+    final textW = _metrics.estimateTextWidth(parts.join(' '), fontSize: 10.8);
+    final rightEdge = row.rect.right - (row.edgeKind == .local ? 11 : 9);
+    final pillW = math.min(row.rect.width - 18, math.max(36.0, textW + 14));
+    final pillX = rightEdge - pillW;
+    final pillY = row.rect.top + 2;
+    final pillH = row.rect.height - 4;
+
+    buf.writeln(
+      '      <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
+      'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
+      'fill="${ScenePalette.outgoingPillSurface}" stroke="${row.color}" '
+      'stroke-opacity="0.35" stroke-width="1"/>',
+    );
+    final spans = _handlerSpans(row, includeInternalPrefix: false);
+    buf.writeln(
+      '      <text x="${_fmt(rightEdge - 7)}" y="${_fmt(row.rect.centerY)}" '
+      'text-anchor="end" font-family="$_monoFont" font-size="10.8" '
+      'fill="${ScenePalette.titleText}" dominant-baseline="central">'
+      '$spans</text>',
+    );
+  }
+
+  String _handlerSpans(HandlerRow row, {required bool includeInternalPrefix}) {
+    final spans = StringBuffer();
+    if (includeInternalPrefix) {
       spans.write(
-        '<tspan fill="${ScenePalette.titleText}">${_esc(row.trigger)}</tspan>',
-      );
-      if (row.guard case final guard?) {
-        spans.write(
-          '<tspan fill="${ScenePalette.guardText}"> [${_esc(guard)}]</tspan>',
-        );
-      }
-      if (row.action case final action?) {
-        spans.write(
-          '<tspan fill="${ScenePalette.actionText}"> / ${_esc(action)}</tspan>',
-        );
-      }
-      buf.writeln(
-        '      <text x="${_fmt(x)}" y="${_fmt(y)}" class="hsm-mono" '
-        'font-size="11">$spans</text>',
+        '<tspan fill="${ScenePalette.mutedText}">internal </tspan>',
       );
     }
+    spans.write(
+      '<tspan fill="${ScenePalette.titleText}">${_esc(row.trigger)}</tspan>',
+    );
+    if (row.guard case final guard?) {
+      spans.write(
+        '<tspan fill="${ScenePalette.guardText}"> [${_esc(guard)}]</tspan>',
+      );
+    }
+    if (row.action case final action?) {
+      spans.write(
+        '<tspan fill="${ScenePalette.actionText}"> / ${_esc(action)}</tspan>',
+      );
+    }
+    return '$spans';
   }
 
   void _writeWire(StringBuffer buf, WireNoodle wire) {
     if (wire.segments.isEmpty) return;
     final pathData = _cubicPathData(wire.segments);
-    final dashAttr = wire.isDashed ? ' stroke-dasharray="6 4"' : '';
+    final dashAttr = switch (wire.strokeStyle) {
+      .solid => '',
+      .localDashed => ' stroke-dasharray="7 3.5"',
+      .historyDotted => ' stroke-dasharray="3 3"',
+    };
 
     buf.writeln(
       '    <g class="hsm-wire" data-wire-id="${_esc(wire.id)}" '
       'data-chain="${_esc(wire.chainGroupId)}">',
     );
-    // Dark noodle casing for clear crossings.
     buf.writeln(
-      '      <path d="$pathData" stroke="${ScenePalette.canvasBackground}" '
-      'stroke-width="${_fmt(wire.strokeWidth + 2.6)}" stroke-opacity="0.72"/>',
+      '      <path d="$pathData" fill="none" '
+      'stroke="${ScenePalette.canvasBackground}" '
+      'stroke-width="${_fmt(wire.strokeWidth + 2.6)}" stroke-opacity="0.72" '
+      'stroke-linecap="round" stroke-linejoin="round"/>',
     );
     buf.writeln(
-      '      <path d="$pathData" stroke="${wire.color}" '
-      'stroke-width="${_fmt(wire.strokeWidth)}"$dashAttr/>',
+      '      <path d="$pathData" fill="none" stroke="${wire.color}" '
+      'stroke-width="${_fmt(wire.strokeWidth)}" '
+      'stroke-linecap="round" stroke-linejoin="round"$dashAttr/>',
     );
 
     _writeArrowhead(buf, wire);
@@ -349,11 +442,9 @@ final class SvgEncoder {
     final ux = mag > 1e-4 ? tangent.x / mag : 1.0;
     final uy = mag > 1e-4 ? tangent.y / mag : 0.0;
 
-    // Pull arrowhead slightly back from the socket center so it stays visible
-    // outside the socket rim.
-    final headTip = Vec2(tip.x - ux * 6.5, tip.y - uy * 6.5);
-    const arrowLen = 7.5;
-    const arrowHalfW = 4.0;
+    final headTip = Vec2(tip.x - ux * 6.0, tip.y - uy * 6.0);
+    const arrowLen = 7.0;
+    const arrowHalfW = 3.8;
     final baseX = headTip.x - ux * arrowLen;
     final baseY = headTip.y - uy * arrowLen;
     final px = -uy * arrowHalfW;
@@ -374,13 +465,14 @@ final class SvgEncoder {
     buf.writeln(
       '      <rect x="${_fmt(r.left)}" y="${_fmt(r.top)}" '
       'width="${_fmt(r.width)}" height="${_fmt(r.height)}" rx="4" '
-      'fill="${ScenePalette.canvasBackground}" fill-opacity="0.95" '
-      'stroke="${label.color}" stroke-opacity="0.65" stroke-width="1"/>',
+      'fill="${ScenePalette.wirePillSurface}" '
+      'stroke="${label.color}" stroke-opacity="0.45" stroke-width="1"/>',
     );
     buf.writeln(
-      '      <text x="${_fmt(label.center.x)}" y="${_fmt(label.center.y + 3.5)}" '
-      'text-anchor="middle" class="hsm-mono" font-size="10.2" '
-      'fill="${ScenePalette.bodyText}">${_esc(label.text)}</text>',
+      '      <text x="${_fmt(label.center.x)}" y="${_fmt(label.center.y)}" '
+      'text-anchor="middle" font-family="$_monoFont" font-size="10.2" '
+      'fill="${ScenePalette.titleText}" dominant-baseline="central">'
+      '${_esc(label.text)}</text>',
     );
     buf.writeln('    </g>');
   }
@@ -398,7 +490,7 @@ final class SvgEncoder {
         );
       case .hollowRing:
         buf.writeln(
-          '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="5" '
+          '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="4.8" '
           'fill="${ScenePalette.cardSurface(0)}" stroke="${socket.color}" '
           'stroke-width="2.1"/>',
         );
@@ -422,46 +514,80 @@ final class SvgEncoder {
           'fill="${socket.color}" stroke="${ScenePalette.socketRim}" '
           'stroke-width="1.6"/>',
         );
+      case .intakePillBar:
+        final bh = socket.barHeight ?? 18.0;
+        const bw = 7.0;
+        buf.writeln(
+          '    <rect x="${_fmt(cx - bw / 2)}" y="${_fmt(cy - bh / 2)}" '
+          'width="${_fmt(bw)}" height="${_fmt(bh)}" rx="3.5" '
+          'fill="${socket.color}" stroke="${ScenePalette.socketRim}" '
+          'stroke-width="1.5"/>',
+        );
       case .initialDot:
         buf.writeln(
-          '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="5.2" '
+          '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="5" '
           'fill="${socket.color}" stroke="${ScenePalette.socketRim}" '
           'stroke-width="1.8"/>',
+        );
+      case .initialCrownPin:
+        buf.writeln(
+          '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="3.2" '
+          'fill="${socket.color}" stroke="${ScenePalette.socketRim}" '
+          'stroke-width="1.4"/>',
         );
       case .historyShallow || .historyDeep:
         final text = socket.shape == .historyDeep ? 'H*' : 'H';
         buf.writeln(
           '    <rect x="${_fmt(cx - 10)}" y="${_fmt(cy - 8.5)}" '
           'width="20" height="17" rx="4" '
-          'fill="${ScenePalette.canvasBackground}" '
+          'fill="${ScenePalette.wirePillSurface}" '
           'stroke="${socket.color}" stroke-width="1.3"/>',
         );
         buf.writeln(
-          '    <text x="${_fmt(cx)}" y="${_fmt(cy + 3.5)}" '
-          'text-anchor="middle" class="hsm-mono" font-size="9.5" '
-          'font-weight="600" fill="${socket.color}">$text</text>',
+          '    <text x="${_fmt(cx)}" y="${_fmt(cy)}" '
+          'text-anchor="middle" font-family="$_monoFont" font-size="9.5" '
+          'font-weight="600" fill="${socket.color}" '
+          'dominant-baseline="central">$text</text>',
         );
     }
 
-    if (socket.label case final label? when label.isNotEmpty) {
+    _writeSocketLabel(buf, socket, cx, cy);
+  }
+
+  void _writeSocketLabel(
+    StringBuffer buf,
+    SocketPort socket,
+    double cx,
+    double cy,
+  ) {
+    final label = socket.label;
+    if (label == null || label.isEmpty) return;
+    final pillW = _metrics.estimateTextWidth(label, fontSize: 10) + 12;
+    const pillH = 16.0;
+    final double pillX;
+    final double pillY;
+    if (socket.labelPos case final pos?) {
+      pillX = pos.x;
+      pillY = pos.y;
+    } else {
       final isWest = socket.side == .west;
-      final pillW = label.length * 6.8 + 10;
-      const pillH = 16.0;
-      final pillX = isWest ? cx + 9 : cx - 9 - pillW;
-      final pillY = socket.shape == .barrierPillBar
+      pillX = isWest ? cx + 9 : cx - 9 - pillW;
+      pillY = socket.shape == .barrierPillBar
           ? cy - pillH / 2
-          : cy - pillH - 3;
-      buf.writeln(
-        '    <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
-        'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
-        'fill="${ScenePalette.canvasBackground}" fill-opacity="0.88"/>',
-      );
-      buf.writeln(
-        '    <text x="${_fmt(pillX + pillW / 2)}" y="${_fmt(pillY + 11.5)}" '
-        'text-anchor="middle" class="hsm-mono" font-size="10" '
-        'font-weight="600" fill="${socket.color}">${_esc(label)}</text>',
-      );
+          : cy - pillH - 4;
     }
+    buf.writeln(
+      '    <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
+      'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
+      'fill="${ScenePalette.wirePillSurface}" stroke="${socket.color}" '
+      'stroke-opacity="0.35" stroke-width="0.9"/>',
+    );
+    buf.writeln(
+      '    <text x="${_fmt(pillX + pillW / 2)}" y="${_fmt(pillY + pillH / 2)}" '
+      'text-anchor="middle" font-family="$_monoFont" font-size="10" '
+      'font-weight="600" fill="${socket.color}" '
+      'dominant-baseline="central">${_esc(label)}</text>',
+    );
   }
 
   String _headerPrefix(CardBox card) {
@@ -474,10 +600,10 @@ final class SvgEncoder {
       .parallel => '‖ ',
       .choice => '◇ ',
       .junction => '● ',
-      .fork => '⫢ ',
-      .join => '⫣ ',
+      .fork => '┣ ',
+      .join => '┫ ',
       .finish => '◉ ',
-      .terminate => '⊗ ',
+      .terminate => '✕ ',
     };
   }
 

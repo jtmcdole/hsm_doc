@@ -1,6 +1,7 @@
 import '../model/document.dart';
 import '../model/validator.dart';
 import '../scene/palette.dart';
+import '../scene/scene.dart';
 
 /// Root container identifier for top-level states in an [HsmDocument].
 const rootContainerId = '__root__';
@@ -40,6 +41,42 @@ final class HandlerSpec {
   });
 }
 
+/// Specification for one Rank `-1` left-wall sub-row inside a composite
+/// container's `EntryPoint` alley.
+final class EntryBranchSpec {
+  /// Owning `EntryPoint` port name.
+  final String portName;
+
+  /// Branch index within the port.
+  final int branchIndex;
+
+  /// Compact pill text (`[hasWarmCache]`, `[else]`, `/ warmResume`, etc.).
+  final String text;
+
+  /// Left-edge stub target socket ID on the sub-row pill.
+  final String inSocketId;
+
+  /// Right-edge output socket ID on the sub-row pill.
+  final String outSocketId;
+
+  /// Accent color shared with the border chain.
+  final String color;
+
+  /// Direct target child ID inside the container (used for vertical alignment).
+  final String? targetCardId;
+
+  /// Creates an [EntryBranchSpec].
+  const EntryBranchSpec({
+    required this.portName,
+    required this.branchIndex,
+    required this.text,
+    required this.inSocketId,
+    required this.outSocketId,
+    required this.color,
+    this.targetCardId,
+  });
+}
+
 /// Normalized visual edge ready for ranking and routing.
 final class GraphEdge {
   /// Unique edge identifier.
@@ -51,10 +88,11 @@ final class GraphEdge {
   /// Container ID whose coordinate frame routes this edge.
   final String scopeContainerId;
 
-  /// Source socket ID (`out:...`, `ep:...`, `xp:...`, `init:...`, `hist...`).
+  /// Source socket ID (`out:...`, `ep:...`, `epb:...`, `xp:...`, `init:...`).
   final String fromSocketId;
 
-  /// Destination socket ID (`in:...`, `ep:...`, `xp:...`).
+  /// Destination socket ID (`in:...`, `inH:...`, `inHStar:...`, `initPin:...`,
+  /// `ep:...`, `xp:...`, `epbIn:...`).
   final String toSocketId;
 
   /// Source card ID (or [rootContainerId] for root start markers).
@@ -63,18 +101,22 @@ final class GraphEdge {
   /// Destination card ID.
   final String toCardId;
 
-  /// Optional wire pill label (used for border-port guards/actions and initial
-  /// actions not already shown on a handler row).
+  /// Optional wire pill label.
   final String? label;
 
   /// Wire stroke color hex string.
   final String color;
 
-  /// Whether this edge renders dashed (such as history transitions).
-  final bool isDashed;
+  /// Stroke style distinguishing external solid, local dashed, and history
+  /// dotted transitions.
+  final WireStrokeStyle strokeStyle;
 
   /// Whether this edge originates at an `initial` or history start marker.
   final bool isStartMarker;
+
+  /// Whether this edge is a short internal stub from an `EntryPoint` diamond
+  /// into a Rank `-1` branch sub-row pill.
+  final bool isEntrySubStub;
 
   /// Whether this edge targets a synchronized parallel `ExitPoint` barrier.
   final bool targetsBarrier;
@@ -90,27 +132,11 @@ final class GraphEdge {
     required this.toCardId,
     required this.color,
     this.label,
-    this.isDashed = false,
+    this.strokeStyle = .solid,
     this.isStartMarker = false,
+    this.isEntrySubStub = false,
     this.targetsBarrier = false,
   });
-
-  /// Returns a copy with updated [chainGroupId] and [color].
-  GraphEdge withChain({required String chainGroupId, required String color}) =>
-      GraphEdge(
-        id: id,
-        chainGroupId: chainGroupId,
-        scopeContainerId: scopeContainerId,
-        fromSocketId: fromSocketId,
-        toSocketId: toSocketId,
-        fromCardId: fromCardId,
-        toCardId: toCardId,
-        color: color,
-        label: label,
-        isDashed: isDashed,
-        isStartMarker: isStartMarker,
-        targetsBarrier: targetsBarrier,
-      );
 }
 
 /// Normalized statechart graph extracted from an [HsmDocument].
@@ -136,15 +162,35 @@ final class DiagramGraph {
   /// States treated as collapsed (from YAML or interactive overrides).
   final Set<String> collapsedIds;
 
-  /// Handler row specs prepared for every visible state.
+  /// Handler row specs prepared for every visible state (internal rows first,
+  /// outgoing rows second).
   final Map<String, List<HandlerSpec>> handlersByState;
+
+  /// Rank `-1` `EntryPoint` sub-row specs keyed by composite container ID.
+  final Map<String, List<EntryBranchSpec>> entrySubRowsByOwner;
 
   /// History badges (`H`, `H*`) shown on each state's header bar.
   final Map<String, List<String>> historyBadgesByState;
 
+  /// States targeted externally via shallow history (`[H]` West target socket).
+  final Set<String> shallowHistoryTargets;
+
+  /// States targeted externally via deep history (`[H*]` West target socket).
+  final Set<String> deepHistoryTargets;
+
+  /// Initial target state IDs receiving a dedicated top-left crown `[*]` pin.
+  final Set<String> initialCrownTargets;
+
+  /// Parallel `EntryPoint` socket IDs using default entry (`⇥ default` badge).
+  final Set<String> parallelDefaultEntrySockets;
+
   /// Exit point socket IDs (`xp:<owner>:<port>`) synchronized across 2+
   /// orthogonal regions of a parallel state.
   final Set<String> barrierExitSockets;
+
+  /// Number of non-initial incoming wires targeting each `in:<stateId>` West
+  /// intake rail socket.
+  final Map<String, int> westIntakeCounts;
 
   /// All normalized visual edges with assigned [GraphEdge.chainGroupId].
   final List<GraphEdge> edges;
@@ -158,8 +204,14 @@ final class DiagramGraph {
     required this.childrenByContainer,
     required this.collapsedIds,
     required this.handlersByState,
+    required this.entrySubRowsByOwner,
     required this.historyBadgesByState,
+    required this.shallowHistoryTargets,
+    required this.deepHistoryTargets,
+    required this.initialCrownTargets,
+    required this.parallelDefaultEntrySockets,
     required this.barrierExitSockets,
+    required this.westIntakeCounts,
     required this.edges,
     this.title,
   });
@@ -195,14 +247,31 @@ final class DiagramGraph {
 final class SocketIds {
   const SocketIds._();
 
-  /// West input socket on [stateId].
+  /// West intake rail socket on [stateId].
   static String input(String stateId) => 'in:$stateId';
+
+  /// Dedicated top-left header crown pin for `[*]` initial transition.
+  static String initialPin(String stateId) => 'initPin:$stateId';
+
+  /// West shallow history target socket (`[H]`) on [stateId].
+  static String inputHistoryShallow(String stateId) => 'inH:$stateId';
+
+  /// West deep history target socket (`[H*]`) on [stateId].
+  static String inputHistoryDeep(String stateId) => 'inHStar:$stateId';
 
   /// East handler output socket on [stateId] at [index].
   static String output(String stateId, int index) => 'out:$stateId:$index';
 
   /// West `EntryPoint` border socket for [port] on [ownerId].
   static String entryPoint(String ownerId, String port) => 'ep:$ownerId:$port';
+
+  /// Left intake anchor of a Rank `-1` entry sub-row pill.
+  static String entryBranchIn(String ownerId, String port, int index) =>
+      'epbIn:$ownerId:$port:$index';
+
+  /// Right output socket of a Rank `-1` entry sub-row pill.
+  static String entryBranchOut(String ownerId, String port, int index) =>
+      'epb:$ownerId:$port:$index';
 
   /// East `ExitPoint` border socket for [port] on [ownerId].
   static String exitPoint(String ownerId, String port) => 'xp:$ownerId:$port';
@@ -216,9 +285,13 @@ final class SocketIds {
   /// Deep history default marker socket inside [containerId].
   static String deepHistory(String containerId) => 'histHStar:$containerId';
 
-  /// Whether [socketId] identifies an `EntryPoint` or `ExitPoint` border port.
-  static bool isBorderSocket(String socketId) =>
-      socketId.startsWith('ep:') || socketId.startsWith('xp:');
+  /// Whether [socketId] identifies a border port or entry sub-row node that
+  /// propagates a compound PSSM `chainGroupId`.
+  static bool isChainRelaySocket(String socketId) =>
+      socketId.startsWith('ep:') ||
+      socketId.startsWith('xp:') ||
+      socketId.startsWith('epb:') ||
+      socketId.startsWith('epbIn:');
 }
 
 final class _GraphBuilder {
@@ -233,8 +306,14 @@ final class _GraphBuilder {
   final Map<String, List<String>> _childrenByContainer = {};
   final Set<String> _collapsedIds = {};
   final Map<String, List<HandlerSpec>> _handlersByState = {};
+  final Map<String, List<EntryBranchSpec>> _entrySubRowsByOwner = {};
   final Map<String, Set<String>> _historyBadges = {};
+  final Set<String> _shallowTargets = {};
+  final Set<String> _deepTargets = {};
+  final Set<String> _initialCrownTargets = {};
+  final Set<String> _parallelDefaultEntrySockets = {};
   final Map<String, Set<String>> _exitIncomingRegions = {};
+  final Map<String, int> _westIntakeCounts = {};
   final List<GraphEdge> _rawEdges = [];
   var _edgeSeq = 0;
 
@@ -276,8 +355,14 @@ final class _GraphBuilder {
       childrenByContainer: _childrenByContainer,
       collapsedIds: _collapsedIds,
       handlersByState: _handlersByState,
+      entrySubRowsByOwner: _entrySubRowsByOwner,
       historyBadgesByState: historyLists,
+      shallowHistoryTargets: _shallowTargets,
+      deepHistoryTargets: _deepTargets,
+      initialCrownTargets: _initialCrownTargets,
+      parallelDefaultEntrySockets: _parallelDefaultEntrySockets,
       barrierExitSockets: barrierSockets,
+      westIntakeCounts: _westIntakeCounts,
       edges: chainedEdges,
     );
   }
@@ -324,10 +409,11 @@ final class _GraphBuilder {
     if (_document.initial case final initialId?) {
       final target = _resolveVisibleTarget(initialId);
       if (target != null) {
+        _initialCrownTargets.add(target);
         _addEdge(
           scopeContainerId: rootContainerId,
           fromSocketId: SocketIds.initial(rootContainerId),
-          toSocketId: SocketIds.input(target),
+          toSocketId: SocketIds.initialPin(target),
           fromCardId: rootContainerId,
           toCardId: target,
           color: ScenePalette.wireInitial,
@@ -361,10 +447,11 @@ final class _GraphBuilder {
     if (node.initial case final initialId?) {
       final target = _resolveVisibleTarget(initialId);
       if (target != null) {
+        _initialCrownTargets.add(target);
         _addEdge(
           scopeContainerId: id,
           fromSocketId: SocketIds.initial(id),
-          toSocketId: SocketIds.input(target),
+          toSocketId: SocketIds.initialPin(target),
           fromCardId: id,
           toCardId: target,
           color: ScenePalette.wireInitial,
@@ -404,15 +491,25 @@ final class _GraphBuilder {
       toCardId: target,
       color: ScenePalette.wireCompletion,
       label: _formatLabel(null, spec.action),
-      isDashed: true,
+      strokeStyle: .historyDotted,
       isStartMarker: true,
     );
   }
 
   void _extractEntryPointBranches(String ownerId, StateNode node) {
+    final isParallel = node.effectiveType == .parallel;
     for (final MapEntry(key: port, value: spec) in node.entryPoints.entries) {
-      if (spec.isDefaultEntry) continue;
       final fromSocket = SocketIds.entryPoint(ownerId, port);
+      if (spec.isDefaultEntry) {
+        _handleDefaultEntry(ownerId, node, port, fromSocket, isParallel);
+        continue;
+      }
+
+      if (!isParallel && _usesEntrySubRows(spec.branches)) {
+        _extractCompositeEntrySubRows(ownerId, port, fromSocket, spec.branches);
+        continue;
+      }
+
       for (final branch in spec.branches) {
         _emitResolvedTransition(
           sourceId: ownerId,
@@ -423,9 +520,116 @@ final class _GraphBuilder {
           label: _formatLabel(branch.guard, branch.action),
           semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
           isBorderChain: true,
+          strokeStyle: .solid,
         );
       }
     }
+  }
+
+  void _handleDefaultEntry(
+    String ownerId,
+    StateNode node,
+    String port,
+    String fromSocket,
+    bool isParallel,
+  ) {
+    if (isParallel) {
+      _parallelDefaultEntrySockets.add(fromSocket);
+      return;
+    }
+    if (node.initial case final initialId?) {
+      final target = _resolveVisibleTarget(initialId);
+      if (target != null) {
+        _addEdge(
+          scopeContainerId: ownerId,
+          fromSocketId: fromSocket,
+          toSocketId: SocketIds.input(target),
+          fromCardId: ownerId,
+          toCardId: target,
+          color: ScenePalette.wireBorder,
+          label: '⇥ default',
+          strokeStyle: .localDashed,
+        );
+      }
+    }
+  }
+
+  bool _usesEntrySubRows(List<TransitionSpec> branches) {
+    if (branches.length >= 2) return true;
+    if (branches.length == 1) {
+      final single = branches.single;
+      return single.guard != null || single.action != null;
+    }
+    return false;
+  }
+
+  void _extractCompositeEntrySubRows(
+    String ownerId,
+    String port,
+    String portSocket,
+    List<TransitionSpec> branches,
+  ) {
+    final subRows = _entrySubRowsByOwner[ownerId] ??= [];
+    var sawGuard = false;
+    for (var i = 0; i < branches.length; i++) {
+      final branch = branches[i];
+      if (branch.guard != null) sawGuard = true;
+      final text = _entrySubRowText(branch, branches.length, sawGuard);
+      final inSock = SocketIds.entryBranchIn(ownerId, port, i);
+      final outSock = SocketIds.entryBranchOut(ownerId, port, i);
+      final color = ScenePalette.wireColor(
+        isBorderChain: true,
+        semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
+      );
+      final resolvedTarget = branch.to != null
+          ? _resolveVisibleTarget(branch.to!)
+          : null;
+
+      subRows.add(
+        EntryBranchSpec(
+          portName: port,
+          branchIndex: i,
+          text: text,
+          inSocketId: inSock,
+          outSocketId: outSock,
+          color: color,
+          targetCardId: resolvedTarget,
+        ),
+      );
+
+      _addEdge(
+        scopeContainerId: ownerId,
+        fromSocketId: portSocket,
+        toSocketId: inSock,
+        fromCardId: ownerId,
+        toCardId: ownerId,
+        color: color,
+        isEntrySubStub: true,
+      );
+
+      _emitResolvedTransition(
+        sourceId: ownerId,
+        fromSocketId: outSock,
+        transition: branch,
+        explicitScope: ownerId,
+        allowSameOwnerExit: true,
+        label: null,
+        semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
+        isBorderChain: true,
+        strokeStyle: .solid,
+      );
+    }
+  }
+
+  String _entrySubRowText(
+    TransitionSpec branch,
+    int totalBranches,
+    bool sawGuard,
+  ) {
+    final formatted = _formatLabel(branch.guard, branch.action);
+    if (formatted != null) return formatted;
+    if (totalBranches >= 2 && sawGuard) return '[else]';
+    return branch.to ?? branch.exit ?? 'branch';
   }
 
   void _extractExitPointBranches(String ownerId, StateNode node) {
@@ -442,18 +646,21 @@ final class _GraphBuilder {
           label: _formatLabel(branch.guard, branch.action),
           semanticHint: '$port ${branch.to ?? branch.exit ?? ''}',
           isBorderChain: true,
+          strokeStyle: .solid,
         );
       }
     }
   }
 
   void _extractStateHandlers(String stateId, StateNode node) {
-    final handlers = _handlersByState[stateId]!;
+    final internalPending = <HandlerSpec>[];
+    final outgoingPending = <_PendingOutgoing>[];
+
     for (final MapEntry(key: event, value: branches) in node.on.entries) {
       for (final branch in branches) {
-        _addHandlerAndEdge(
-          stateId: stateId,
-          handlers: handlers,
+        _collectHandler(
+          internalPending: internalPending,
+          outgoingPending: outgoingPending,
           trigger: event,
           transition: branch,
           semanticHint: '$event ${branch.to ?? branch.exit ?? ''}',
@@ -461,9 +668,9 @@ final class _GraphBuilder {
       }
     }
     for (final after in node.after) {
-      _addHandlerAndEdge(
-        stateId: stateId,
-        handlers: handlers,
+      _collectHandler(
+        internalPending: internalPending,
+        outgoingPending: outgoingPending,
         trigger: 'AFTER ${after.duration}',
         transition: after.transition,
         isAfter: true,
@@ -471,57 +678,64 @@ final class _GraphBuilder {
       );
     }
     for (final comp in node.completion) {
-      _addHandlerAndEdge(
-        stateId: stateId,
-        handlers: handlers,
+      _collectHandler(
+        internalPending: internalPending,
+        outgoingPending: outgoingPending,
         trigger: 'completion',
         transition: comp,
         isCompletion: true,
         semanticHint: comp.to ?? comp.exit ?? '',
       );
     }
+
+    _commitHandlers(stateId, internalPending, outgoingPending);
   }
 
   void _extractPseudostateBranches(String stateId, StateNode node) {
-    final handlers = _handlersByState[stateId]!;
+    final outgoingPending = <_PendingOutgoing>[];
     for (var i = 0; i < node.branches.length; i++) {
       final branch = node.branches[i];
-      _addHandlerAndEdge(
-        stateId: stateId,
-        handlers: handlers,
+      _collectHandler(
+        internalPending: const [],
+        outgoingPending: outgoingPending,
         trigger: branch.guard != null ? 'when' : 'branch ${i + 1}',
         transition: branch,
         semanticHint: branch.to ?? branch.exit ?? '',
+        forceSolidStroke: true,
       );
     }
     if (node.elseBranch case final fallback?) {
-      _addHandlerAndEdge(
-        stateId: stateId,
-        handlers: handlers,
+      _collectHandler(
+        internalPending: const [],
+        outgoingPending: outgoingPending,
         trigger: 'else',
         transition: fallback,
         semanticHint: fallback.to ?? fallback.exit ?? '',
+        forceSolidStroke: true,
       );
     }
     for (var i = 0; i < node.targets.length; i++) {
       final target = node.targets[i];
-      _addHandlerAndEdge(
-        stateId: stateId,
-        handlers: handlers,
+      _collectHandler(
+        internalPending: const [],
+        outgoingPending: outgoingPending,
         trigger: 'fork ${i + 1}',
         transition: target,
         semanticHint: target.to ?? '',
+        forceSolidStroke: true,
       );
     }
+    _commitHandlers(stateId, const [], outgoingPending);
   }
 
-  void _addHandlerAndEdge({
-    required String stateId,
-    required List<HandlerSpec> handlers,
+  void _collectHandler({
+    required List<HandlerSpec> internalPending,
+    required List<_PendingOutgoing> outgoingPending,
     required String trigger,
     required TransitionSpec transition,
     bool isAfter = false,
     bool isCompletion = false,
+    bool forceSolidStroke = false,
     String? semanticHint,
   }) {
     final isHistory = transition.history != .none;
@@ -535,7 +749,7 @@ final class _GraphBuilder {
     );
 
     if (transition.isInternal) {
-      handlers.add(
+      internalPending.add(
         HandlerSpec(
           trigger: trigger,
           guard: transition.guard,
@@ -548,32 +762,71 @@ final class _GraphBuilder {
       return;
     }
 
-    final index = handlers.length;
-    final socketId = SocketIds.output(stateId, index);
-    handlers.add(
-      HandlerSpec(
+    outgoingPending.add(
+      _PendingOutgoing(
         trigger: trigger,
-        guard: transition.guard,
-        action: transition.action,
-        isInternal: false,
-        kind: transition.kind,
-        socketId: socketId,
+        transition: transition,
         color: color,
+        isAfter: isAfter,
+        isCompletion: isCompletion,
+        isBorderTarget: isBorderTarget,
+        forceSolidStroke: forceSolidStroke,
+        semanticHint: semanticHint,
       ),
     );
+  }
 
-    _emitResolvedTransition(
-      sourceId: stateId,
-      fromSocketId: socketId,
-      transition: transition,
-      explicitScope: null,
-      allowSameOwnerExit: false,
-      label: null,
-      semanticHint: semanticHint,
-      isAfter: isAfter,
-      isCompletion: isCompletion,
-      isBorderChain: isBorderTarget,
-    );
+  void _commitHandlers(
+    String stateId,
+    List<HandlerSpec> internalRows,
+    List<_PendingOutgoing> outgoingRows,
+  ) {
+    final handlers = _handlersByState[stateId]!;
+    handlers.addAll(internalRows);
+
+    for (final item in outgoingRows) {
+      final index = handlers.length;
+      final socketId = SocketIds.output(stateId, index);
+      final t = item.transition;
+      final strokeStyle = _resolveStrokeStyle(
+        t,
+        forceSolid: item.forceSolidStroke || item.isBorderTarget,
+      );
+      handlers.add(
+        HandlerSpec(
+          trigger: item.trigger,
+          guard: t.guard,
+          action: t.action,
+          isInternal: false,
+          kind: item.forceSolidStroke ? .external : t.kind,
+          socketId: socketId,
+          color: item.color,
+        ),
+      );
+
+      _emitResolvedTransition(
+        sourceId: stateId,
+        fromSocketId: socketId,
+        transition: t,
+        explicitScope: null,
+        allowSameOwnerExit: false,
+        label: null,
+        semanticHint: item.semanticHint,
+        isAfter: item.isAfter,
+        isCompletion: item.isCompletion,
+        isBorderChain: item.isBorderTarget,
+        strokeStyle: strokeStyle,
+      );
+    }
+  }
+
+  WireStrokeStyle _resolveStrokeStyle(
+    TransitionSpec t, {
+    required bool forceSolid,
+  }) {
+    if (t.history != .none) return .historyDotted;
+    if (forceSolid) return .solid;
+    return t.kind == .local ? .localDashed : .solid;
   }
 
   void _emitResolvedTransition({
@@ -584,6 +837,7 @@ final class _GraphBuilder {
     required bool allowSameOwnerExit,
     required String? label,
     required String? semanticHint,
+    required WireStrokeStyle strokeStyle,
     bool isAfter = false,
     bool isCompletion = false,
     bool isBorderChain = false,
@@ -608,15 +862,14 @@ final class _GraphBuilder {
     }
 
     final scope =
-        explicitScope ??
-        exitOwnerId ??
-        _resolveEdgeScope(sourceId, toCardId);
+        explicitScope ?? exitOwnerId ?? _resolveEdgeScope(sourceId, toCardId);
 
     final color = ScenePalette.wireColor(
       isAfter: isAfter,
       isCompletion: isCompletion,
       isHistory: transition.history != .none,
-      isBorderChain: isBorderChain || transition.entry != null || exitOwnerId != null,
+      isBorderChain:
+          isBorderChain || transition.entry != null || exitOwnerId != null,
       semanticHint: semanticHint,
     );
 
@@ -628,7 +881,7 @@ final class _GraphBuilder {
       toCardId: toCardId,
       color: color,
       label: label,
-      isDashed: transition.history != .none,
+      strokeStyle: transition.history != .none ? .historyDotted : strokeStyle,
     );
   }
 
@@ -663,6 +916,14 @@ final class _GraphBuilder {
         null,
       );
     }
+    if (transition.history == .shallow && visibleTarget == rawTarget) {
+      _shallowTargets.add(visibleTarget);
+      return (visibleTarget, SocketIds.inputHistoryShallow(visibleTarget), null);
+    }
+    if (transition.history == .deep && visibleTarget == rawTarget) {
+      _deepTargets.add(visibleTarget);
+      return (visibleTarget, SocketIds.inputHistoryDeep(visibleTarget), null);
+    }
     return (visibleTarget, SocketIds.input(visibleTarget), null);
   }
 
@@ -688,8 +949,6 @@ final class _GraphBuilder {
   String _resolveEdgeScope(String fromCardId, String toCardId) {
     final fromAncestors = _ancestorChain(fromCardId);
     final toAncestors = _ancestorChain(toCardId);
-    // Walk down shared ancestor chain (excluding cards themselves so sibling
-    // edges scope to their shared parent container).
     var scope = rootContainerId;
     final maxLen = fromAncestors.length < toAncestors.length
         ? fromAncestors.length
@@ -730,9 +989,13 @@ final class _GraphBuilder {
     required String toCardId,
     required String color,
     String? label,
-    bool isDashed = false,
+    WireStrokeStyle strokeStyle = .solid,
     bool isStartMarker = false,
+    bool isEntrySubStub = false,
   }) {
+    if (toSocketId.startsWith('in:')) {
+      _westIntakeCounts[toSocketId] = (_westIntakeCounts[toSocketId] ?? 0) + 1;
+    }
     final id = 'w${_edgeSeq++}';
     _rawEdges.add(
       GraphEdge(
@@ -745,8 +1008,9 @@ final class _GraphBuilder {
         toCardId: toCardId,
         color: color,
         label: label,
-        isDashed: isDashed,
+        strokeStyle: strokeStyle,
         isStartMarker: isStartMarker,
+        isEntrySubStub: isEntrySubStub,
       ),
     );
   }
@@ -756,9 +1020,9 @@ final class _GraphBuilder {
     Set<String> barrierSockets,
   ) {
     final dsu = _DisjointSet(edges.length);
-    final firstEdgeByBorder = <String, int>{};
+    final firstEdgeByRelay = <String, int>{};
     for (var i = 0; i < edges.length; i++) {
-      _linkBorderEndpoints(edges[i], i, firstEdgeByBorder, dsu);
+      _linkChainEndpoints(edges[i], i, firstEdgeByRelay, dsu);
     }
 
     final groupColors = _resolveChainColors(edges, dsu);
@@ -774,24 +1038,28 @@ final class _GraphBuilder {
           toCardId: edges[i].toCardId,
           color: groupColors[dsu.find(i)] ?? edges[i].color,
           label: edges[i].label,
-          isDashed: edges[i].isDashed,
+          strokeStyle: edges[i].strokeStyle,
           isStartMarker: edges[i].isStartMarker,
+          isEntrySubStub: edges[i].isEntrySubStub,
           targetsBarrier: barrierSockets.contains(edges[i].toSocketId),
         ),
     ];
   }
 
-  void _linkBorderEndpoints(
+  void _linkChainEndpoints(
     GraphEdge edge,
     int index,
-    Map<String, int> firstEdgeByBorder,
+    Map<String, int> firstEdgeByRelay,
     _DisjointSet dsu,
   ) {
     for (final socketId in [edge.fromSocketId, edge.toSocketId]) {
-      if (!SocketIds.isBorderSocket(socketId)) continue;
-      final existing = firstEdgeByBorder[socketId];
+      if (!SocketIds.isChainRelaySocket(socketId)) continue;
+      final normalized = socketId.startsWith('epbIn:')
+          ? 'epb:${socketId.substring(6)}'
+          : socketId;
+      final existing = firstEdgeByRelay[normalized];
       if (existing == null) {
-        firstEdgeByBorder[socketId] = index;
+        firstEdgeByRelay[normalized] = index;
       } else {
         dsu.union(existing, index);
       }
@@ -813,6 +1081,28 @@ final class _GraphBuilder {
     }
     return colors;
   }
+}
+
+final class _PendingOutgoing {
+  final String trigger;
+  final TransitionSpec transition;
+  final String color;
+  final bool isAfter;
+  final bool isCompletion;
+  final bool isBorderTarget;
+  final bool forceSolidStroke;
+  final String? semanticHint;
+
+  const _PendingOutgoing({
+    required this.trigger,
+    required this.transition,
+    required this.color,
+    required this.isAfter,
+    required this.isCompletion,
+    required this.isBorderTarget,
+    required this.forceSolidStroke,
+    required this.semanticHint,
+  });
 }
 
 final class _DisjointSet {

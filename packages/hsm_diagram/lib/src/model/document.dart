@@ -5,6 +5,7 @@ import 'converters.dart';
 part 'document.g.dart';
 
 /// The structural kind of a state or pseudostate node in an `.hsm.yaml` tree.
+@JsonEnum(alwaysCreate: true)
 enum NodeKind {
   /// A simple leaf or hierarchical container state with a single active child.
   composite,
@@ -50,6 +51,26 @@ enum HistoryKind {
 
   /// Deep history restoration (`[H*]`).
   deep,
+}
+
+/// Converts `.hsm.yaml` `type:` strings, accepting both `final` and `finish`.
+final class NodeKindConverter implements JsonConverter<NodeKind?, String?> {
+  /// Creates a [NodeKindConverter].
+  const NodeKindConverter();
+
+  @override
+  NodeKind? fromJson(String? json) => switch (json) {
+    null => null,
+    'final' || 'finish' => .finish,
+    _ => $enumDecode(_$NodeKindEnumMap, json),
+  };
+
+  @override
+  String? toJson(NodeKind? object) => switch (object) {
+    null => null,
+    .finish => 'final',
+    _ => _$NodeKindEnumMap[object],
+  };
 }
 
 /// The root AST decoded from a `.hsm.yaml` statechart document.
@@ -133,6 +154,7 @@ final class HsmDocument {
 final class StateNode {
   /// Explicit node kind, defaulting to [NodeKind.parallel] if [regions] is
   /// non-empty and [NodeKind.composite] otherwise.
+  @NodeKindConverter()
   final NodeKind? type;
 
   /// Optional display title overriding the state's map key.
@@ -321,6 +343,11 @@ final class BorderSpec {
 
   /// Creates a [BorderSpec].
   const BorderSpec({this.isDefaultEntry = false, this.branches = const []});
+
+  /// Creates a default-entry `EntryPoint` specification (PSSM Entry 002-A).
+  const BorderSpec.defaultEntry()
+    : isDefaultEntry = true,
+      branches = const [];
 }
 
 /// A relative time-triggered transition (`after`) declared on a state.

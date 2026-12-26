@@ -85,7 +85,8 @@ void _writeStateNode(
 void _writeStateMetadata(StringBuffer buf, StateNode node, String indent) {
   if (node.type case final type?
       when type != .composite || node.regions.isNotEmpty) {
-    buf.writeln('${indent}type: ${type.name}');
+    final typeName = type == .finish ? 'final' : type.name;
+    buf.writeln('${indent}type: $typeName');
   }
   if (node.label case final label?) {
     buf.writeln('${indent}label: ${_scalar(label)}');

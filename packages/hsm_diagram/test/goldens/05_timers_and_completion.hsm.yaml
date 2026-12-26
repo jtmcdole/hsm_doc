@@ -1,0 +1,30 @@
+machine: TimersAndCompletion
+initial: warmUp
+
+states:
+  warmUp:
+    entry: powerHeater
+    after:
+      15s: { to: cooking, action: reachTemp, kind: external }
+      60s: { to: emergencyStop, guard: '!sensorOk', action: tripBreaker, kind: external }
+    on:
+      cancel: { to: finished, kind: external }
+
+  cooking:
+    do: regulateTemp
+    after:
+      5m: { to: cooling, kind: external }
+    completion:
+      - { to: cooling, action: beepDone }
+    on:
+      fault: { to: emergencyStop, kind: external }
+
+  cooling:
+    completion:
+      - { to: finished, action: unlockDoor }
+
+  finished:
+    type: final
+
+  emergencyStop:
+    type: terminate

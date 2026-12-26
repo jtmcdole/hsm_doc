@@ -1,0 +1,26 @@
+machine: CorridorLoopbacks
+initial: stage0
+
+states:
+  stage0:
+    on:
+      step: { to: stage1, kind: external }
+      skipTwo: { to: stage2, kind: external }
+      fastTrack: { to: stage3, kind: external }
+
+  stage1:
+    on:
+      step: { to: stage2, kind: external }
+      skipEnd: { to: stage3, kind: external }
+      back0: { to: stage0, kind: external }
+
+  stage2:
+    on:
+      step: { to: stage3, kind: external }
+      back0: { to: stage0, kind: external }
+      back1: { to: stage1, kind: external }
+
+  stage3:
+    on:
+      resetAll: { to: stage0, kind: external }
+      retryMid: { to: stage1, kind: external }

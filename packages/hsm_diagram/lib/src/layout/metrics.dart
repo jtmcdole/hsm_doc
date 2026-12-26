@@ -26,8 +26,12 @@ final class LayoutMetrics {
   /// Minimum width of a leaf or pseudostate card.
   final double minLeafWidth;
 
-  /// Minimum empty body height for a leaf card without rows.
+  /// Minimum empty body height for a leaf card so the West intake rail sits
+  /// cleanly below the header line.
   final double minLeafBodyHeight;
+
+  /// Vertical offset below a card's header where the West intake rail begins.
+  final double westIntakeOffset;
 
   /// Base horizontal gap between adjacent LR ranks.
   final double rankGap;
@@ -41,9 +45,15 @@ final class LayoutMetrics {
   /// Inner top and bottom padding of a composite container around child cards.
   final double containerPadV;
 
-  /// Extra horizontal margin reserved inside a container when border ports
-  /// display inline labels.
-  final double borderPortMargin;
+  /// Minimum left alley width reserved for a container's Rank `-1` EntryPoint
+  /// column (`>= 72px` plus dynamic track/sub-row room).
+  final double entryAlleyMinWidth;
+
+  /// Right padding reserved inside a container declaring `exitPoints`.
+  final double exitPortMargin;
+
+  /// Height of each compact left-wall `EntryPoint` branch sub-row pill.
+  final double entrySubRowHeight;
 
   /// Height of the subtle label strip at the top of each parallel region band.
   final double regionHeaderHeight;
@@ -76,22 +86,25 @@ final class LayoutMetrics {
     this.borderRadius = 8,
     this.lifecycleRowHeight = 20,
     this.lifecyclePaddingV = 6,
-    this.handlerRowHeight = 22,
+    this.handlerRowHeight = 24,
     this.handlerPaddingV = 6,
     this.textPaddingH = 14,
     this.minLeafWidth = 148,
-    this.minLeafBodyHeight = 12,
-    this.rankGap = 76,
-    this.rowGap = 28,
+    this.minLeafBodyHeight = 26,
+    this.westIntakeOffset = 14,
+    this.rankGap = 80,
+    this.rowGap = 32,
     this.containerPadH = 34,
-    this.containerPadV = 28,
-    this.borderPortMargin = 58,
-    this.regionHeaderHeight = 22,
-    this.regionPadH = 26,
-    this.regionPadV = 18,
-    this.corridorPad = 22,
-    this.trackSpacing = 10,
-    this.cornerRadius = 24,
+    this.containerPadV = 30,
+    this.entryAlleyMinWidth = 76,
+    this.exitPortMargin = 66,
+    this.entrySubRowHeight = 20,
+    this.regionHeaderHeight = 24,
+    this.regionPadH = 28,
+    this.regionPadV = 22,
+    this.corridorPad = 24,
+    this.trackSpacing = 11,
+    this.cornerRadius = 22,
     this.portSpacing = 28,
     this.canvasMargin = 48,
   });
@@ -105,24 +118,25 @@ final class LayoutMetrics {
       final code = text.codeUnitAt(i);
       units += _glyphFactor(code);
     }
-    return units * 6.9 * scale;
+    return units * 7.0 * scale;
   }
 
-  /// Computes pill dimensions for a wire label.
+  /// Computes opaque pill dimensions (`6px` H / `3px` V padding) for a wire
+  /// label.
   (double width, double height) measureWireLabel(String text) {
     final textWidth = estimateTextWidth(text, fontSize: 10.5);
-    return (math.max(36, textWidth + 14), 19);
+    return (math.max(36, textWidth + 12), 18);
   }
 
   double _glyphFactor(int code) {
-    if (code == 32) return 0.52; // space
+    if (code == 32) return 0.55;
     if (code == 105 || code == 108 || code == 73 || code == 46 || code == 58) {
-      return 0.62; // narrow glyphs: i, l, I, ., :
+      return 0.65;
     }
     if (code == 109 || code == 119 || code == 77 || code == 87) {
-      return 1.28; // wide glyphs: m, w, M, W
+      return 1.25;
     }
-    if (code >= 65 && code <= 90) return 1.08; // uppercase
+    if (code >= 65 && code <= 90) return 1.08;
     return 1.0;
   }
 }

@@ -274,6 +274,7 @@ void main() {
             ),
             .composite(
               id: 'group',
+              initial: 'g1',
               shallowHistoryDefault: .to(target: 'g1'),
               deepHistoryDefault: .to(target: 'g1', action: () {}),
               entryPoints: {

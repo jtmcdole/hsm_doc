@@ -4,14 +4,18 @@ import 'palette.dart';
 
 /// Visual shape of a [SocketPort] rendered on a card border or start marker.
 enum SocketShape {
-  /// Filled circular dot (`●`) for external transitions and card inputs.
+  /// Filled circular dot (`●`) for external transitions and single card inputs.
   dot,
 
-  /// Hollow circular ring (`◎`) for local transitions.
+  /// Hollow circular ring (`◎`) inset 2px inside the border for local handlers.
   hollowRing,
 
   /// Tall vertical pill bar (`█`) for synchronized multi-region exit barriers.
   barrierPillBar,
+
+  /// Short vertical Join-Bundle fan-in pill bar on a card's West intake rail
+  /// when multiple transitions enter the same state.
+  intakePillBar,
 
   /// Rotated diamond (`◈`) for `EntryPoint` and single-region `ExitPoint` ports.
   diamond,
@@ -19,11 +23,26 @@ enum SocketShape {
   /// Initial pseudostate start marker (`[*]`).
   initialDot,
 
-  /// Shallow history start marker (`[H]`).
+  /// Dedicated micro-pin on the top-left header crown receiving `[*]`.
+  initialCrownPin,
+
+  /// Shallow history marker or West target socket (`[H]`).
   historyShallow,
 
-  /// Deep history start marker (`[H*]`).
+  /// Deep history marker or West target socket (`[H*]`).
   historyDeep,
+}
+
+/// Stroke rendering style of a [WireNoodle].
+enum WireStrokeStyle {
+  /// Solid curve for external transitions, structural ports, and initial wires.
+  solid,
+
+  /// Long-dashed curve distinguishing `TransitionKind.local` transitions.
+  localDashed,
+
+  /// Fine-dotted curve for shallow/deep history transitions and defaults.
+  historyDotted,
 }
 
 /// Which vertical border edge a [SocketPort] sits on.
@@ -95,8 +114,14 @@ final class HandlerRow {
   /// Whether this row executes internally without an outgoing socket.
   final bool isInternal;
 
+  /// Local vs. external transition kind for outgoing rows.
+  final EdgeKind edgeKind;
+
   /// Optional outgoing [SocketPort.id] attached to the right edge of this row.
   final String? socketId;
+
+  /// Accent color matching the attached socket and outgoing wire.
+  final String color;
 
   /// Positioned row bounds in scene coordinates.
   final Rect2D rect;
@@ -108,7 +133,9 @@ final class HandlerRow {
     this.guard,
     this.action,
     this.isInternal = false,
+    this.edgeKind = .local,
     this.socketId,
+    this.color = ScenePalette.wireStandard,
   });
 
   /// Returns this row shifted by ([dx], [dy]).
@@ -118,7 +145,46 @@ final class HandlerRow {
     guard: guard,
     action: action,
     isInternal: isInternal,
+    edgeKind: edgeKind,
     socketId: socketId,
+    color: color,
+  );
+}
+
+/// A compact Rank `-1` branch sub-row pill rendered inside a composite
+/// container's left `EntryPoint` alley.
+final class EntrySubRow {
+  /// Owning `EntryPoint` port name.
+  final String portName;
+
+  /// Display text (such as `[hasWarmCache]`, `[else]`, or `/ warmResume`).
+  final String text;
+
+  /// Accent color matching the border chain.
+  final String color;
+
+  /// Right-edge output socket ID of this sub-row pill.
+  final String socketId;
+
+  /// Bounds of the sub-row pill in scene coordinates.
+  final Rect2D rect;
+
+  /// Creates an [EntrySubRow].
+  const EntrySubRow({
+    required this.portName,
+    required this.text,
+    required this.color,
+    required this.socketId,
+    required this.rect,
+  });
+
+  /// Returns this sub-row shifted by ([dx], [dy]).
+  EntrySubRow translate(double dx, double dy) => EntrySubRow(
+    portName: portName,
+    text: text,
+    color: color,
+    socketId: socketId,
+    rect: rect.translate(dx, dy),
   );
 }
 
@@ -239,6 +305,9 @@ final class CardBox {
   /// Positioned event, timer, completion, and internal handler rows.
   final List<HandlerRow> handlerRows;
 
+  /// Compact left-wall sub-row pills for multi-branch or guarded `EntryPoint`s.
+  final List<EntrySubRow> entrySubRows;
+
   /// Absolute Y coordinates of horizontal dashed dividers separating parallel
   /// regions.
   final List<double> dashedDividers;
@@ -266,6 +335,7 @@ final class CardBox {
     this.lifecycleRows = const [],
     this.handlerRect,
     this.handlerRows = const [],
+    this.entrySubRows = const [],
     this.dashedDividers = const [],
     this.regionBands = const [],
   });
@@ -294,6 +364,9 @@ final class CardBox {
     handlerRows: [
       for (final row in handlerRows) row.translate(dx, dy),
     ],
+    entrySubRows: [
+      for (final sub in entrySubRows) sub.translate(dx, dy),
+    ],
     dashedDividers: [for (final y in dashedDividers) y + dy],
     regionBands: [
       for (final band in regionBands) band.translate(dx, dy),
@@ -315,7 +388,8 @@ final class SocketPort {
   /// Visual socket glyph shape.
   final SocketShape shape;
 
-  /// Vertical height when [shape] is [SocketShape.barrierPillBar].
+  /// Vertical height when [shape] is [SocketShape.barrierPillBar] or
+  /// [SocketShape.intakePillBar].
   final double? barHeight;
 
   /// Accent fill or stroke color hex string.
@@ -323,6 +397,10 @@ final class SocketPort {
 
   /// Optional inline label shown adjacent to the socket (such as port name).
   final String? label;
+
+  /// Optional explicit label top-left override in scene coordinates (used when
+  /// placing an `EntryPoint` header above Rank `-1` branch sub-rows).
+  final Vec2? labelPos;
 
   /// Whether the socket sits on the West (left) or East (right) border.
   final SocketSide side;
@@ -337,6 +415,7 @@ final class SocketPort {
     required this.side,
     this.barHeight,
     this.label,
+    this.labelPos,
   });
 
   /// Returns this socket shifted by ([dx], [dy]).
@@ -348,11 +427,12 @@ final class SocketPort {
     barHeight: barHeight,
     color: color,
     label: label,
+    labelPos: labelPos != null ? Vec2(labelPos!.x + dx, labelPos!.y + dy) : null,
     side: side,
   );
 }
 
-/// An optional pill label placed along a [WireNoodle].
+/// An optional opaque pill label placed along a [WireNoodle].
 final class WireLabel {
   /// Text displayed inside the pill.
   final String text;
@@ -416,8 +496,9 @@ final class WireNoodle {
   /// Base wire stroke width in logical pixels.
   final double strokeWidth;
 
-  /// Whether the wire renders with a dashed stroke pattern.
-  final bool isDashed;
+  /// Stroke dash pattern style distinguishing external, local, and history
+  /// transitions.
+  final WireStrokeStyle strokeStyle;
 
   /// Optional pill label positioned along this wire.
   final WireLabel? label;
@@ -435,9 +516,12 @@ final class WireNoodle {
     required this.color,
     required this.segments,
     this.strokeWidth = 2.0,
-    this.isDashed = false,
+    this.strokeStyle = .solid,
     this.label,
   });
+
+  /// Whether this wire renders with a non-solid dash pattern.
+  bool get isDashed => strokeStyle != .solid;
 
   /// Minimum Euclidean distance from [point] to any segment of this wire.
   double distanceToPoint(Vec2 point) {
@@ -457,7 +541,7 @@ final class WireNoodle {
     toSocketId: toSocketId,
     color: color,
     strokeWidth: strokeWidth,
-    isDashed: isDashed,
+    strokeStyle: strokeStyle,
     label: label?.translate(dx, dy),
     segments: [for (final seg in segments) seg.translate(dx, dy)],
   );

@@ -1,0 +1,517 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3480 980" width="3480" height="980">
+  <defs>
+    <style>
+      .hsm-title { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; fill: #f1f3f6; }
+      .hsm-mono { font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .hsm-wire { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s ease; }
+      .hsm-wire:hover { filter: brightness(1.25); }
+    </style>
+    <filter id="card-shadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.38"/>
+    </filter>
+    <pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#22252a" stroke-width="1"/>
+    </pattern>
+    <pattern id="grid-major" width="100" height="100" patternUnits="userSpaceOnUse">
+      <rect width="100" height="100" fill="url(#grid-minor)"/>
+      <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#2a2e35" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="3480" height="980" fill="#1b1d20"/>
+  <rect width="3480" height="980" fill="url(#grid-major)"/>
+  <g class="machine-title" transform="translate(24, 18)">
+    <rect x="0" y="0" width="215.2" height="28" rx="6" fill="#25282e" stroke="#444a54" stroke-width="1"/>
+    <circle cx="14" cy="14" r="4" fill="#56d4c0"/>
+    <text x="25" y="18.5" class="hsm-title" font-size="13">PseudostateKitchenSink</text>
+  </g>
+  <g class="cards">
+    <g class="card" data-state-id="boot">
+      <rect x="116" y="436" width="176.55" height="118" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 124 436 H 284.55 Q 292.55 436 292.55 444 V 466 H 116 V 444 Q 116 436 124 436 Z" fill="#3f4b5b"/>
+      <line x1="116" y1="466" x2="292.55" y2="466" stroke="#181a1e" stroke-width="1"/>
+      <text x="128" y="455.5" class="hsm-title" font-size="12.5">boot</text>
+      <rect x="117" y="466" width="174.55" height="32" fill="#212327"/>
+      <line x1="117" y1="498" x2="291.55" y2="498" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="128" y="485.5" class="hsm-mono" font-size="11"><tspan fill="#98c379">▸</tspan><tspan fill="#9aa4b2"> entry </tspan><tspan fill="#cfd5df">/ initTelemetry</tspan></text>
+      <path d="M 117 498 H 291.55 V 546 Q 291.55 553 284.55 553 H 124 Q 117 553 117 546 V 498 Z" fill="#24272c"/>
+      <line x1="117" y1="498" x2="291.55" y2="498" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="128" y="518.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">checkConfig</tspan></text>
+      <text x="128" y="540.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">fastResume</tspan></text>
+    </g>
+    <g class="card" data-state-id="preflight">
+      <rect x="368.55" y="441" width="176.66" height="108" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 376.55 441 H 537.21 Q 545.21 441 545.21 449 V 471 H 368.55 V 449 Q 368.55 441 376.55 441 Z" fill="#8c6228"/>
+      <line x1="368.55" y1="471" x2="545.21" y2="471" stroke="#181a1e" stroke-width="1"/>
+      <text x="380.55" y="460.5" class="hsm-title" font-size="12.5">● preflight</text>
+      <path d="M 369.55 471 H 544.21 V 541 Q 544.21 548 537.21 548 H 376.55 Q 369.55 548 369.55 541 V 471 Z" fill="#24272c"/>
+      <line x1="369.55" y1="471" x2="544.21" y2="471" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="380.55" y="491.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">when</tspan><tspan fill="#8ab4f8"> [hasToken]</tspan></text>
+      <text x="380.55" y="513.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">when</tspan><tspan fill="#8ab4f8"> [canGuestLogin]</tspan></text>
+      <text x="380.55" y="535.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">else</tspan></text>
+    </g>
+    <g class="card" data-state-id="forkWorkers">
+      <rect x="621.21" y="452" width="148" height="86" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 629.21 452 H 761.21 Q 769.21 452 769.21 460 V 482 H 621.21 V 460 Q 621.21 452 629.21 452 Z" fill="#2e6b62"/>
+      <line x1="621.21" y1="482" x2="769.21" y2="482" stroke="#181a1e" stroke-width="1"/>
+      <text x="633.21" y="471.5" class="hsm-title" font-size="12.5">⫢ forkWorkers</text>
+      <path d="M 622.21 482 H 768.21 V 530 Q 768.21 537 761.21 537 H 629.21 Q 622.21 537 622.21 530 V 482 Z" fill="#24272c"/>
+      <line x1="622.21" y1="482" x2="768.21" y2="482" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="633.21" y="502.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">fork 1</tspan></text>
+      <text x="633.21" y="524.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">fork 2</tspan></text>
+    </g>
+    <g class="card" data-state-id="workspace">
+      <rect x="1987.46" y="182" width="1132.58" height="556" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 1995.46 182 H 3112.04 Q 3120.04 182 3120.04 190 V 212 H 1987.46 V 190 Q 1987.46 182 1995.46 182 Z" fill="#2e6b62"/>
+      <line x1="1987.46" y1="212" x2="3120.04" y2="212" stroke="#181a1e" stroke-width="1"/>
+      <text x="1999.46" y="201.5" class="hsm-title" font-size="12.5">▼ workspace</text>
+      <rect x="3083.64" y="188" width="26.4" height="18" rx="4" fill="#1b1d20" stroke="#e5c07b" stroke-width="1"/>
+      <text x="3096.84" y="200.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#e5c07b">H*</text>
+      <rect x="3059.44" y="188" width="19.2" height="18" rx="4" fill="#1b1d20" stroke="#e5c07b" stroke-width="1"/>
+      <text x="3069.04" y="200.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#e5c07b">H</text>
+      <rect x="1988.46" y="212" width="1130.58" height="92" fill="#212327"/>
+      <line x1="1988.46" y1="304" x2="3119.04" y2="304" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="1999.46" y="231.5" class="hsm-mono" font-size="11"><tspan fill="#98c379">▸</tspan><tspan fill="#9aa4b2"> entry </tspan><tspan fill="#cfd5df">/ mountWorkspace</tspan></text>
+      <text x="1999.46" y="251.5" class="hsm-mono" font-size="11"><tspan fill="#6ea8fe">↻</tspan><tspan fill="#9aa4b2"> do </tspan><tspan fill="#cfd5df">/ autosaveLoop</tspan></text>
+      <text x="1999.46" y="271.5" class="hsm-mono" font-size="11"><tspan fill="#e06c75">✕</tspan><tspan fill="#9aa4b2"> exit </tspan><tspan fill="#cfd5df">/ flushBuffers</tspan></text>
+      <text x="1999.46" y="291.5" class="hsm-mono" font-size="11"><tspan fill="#e5c07b">⏸</tspan><tspan fill="#9aa4b2"> defer </tspan><tspan fill="#cfd5df">: exportPdf</tspan></text>
+      <path d="M 1988.46 638 H 3119.04 V 730 Q 3119.04 737 3112.04 737 H 1995.46 Q 1988.46 737 1988.46 730 V 638 Z" fill="#24272c"/>
+      <line x1="1988.46" y1="638" x2="3119.04" y2="638" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="1999.46" y="658.5" class="hsm-mono" font-size="11"><tspan fill="#9aa4b2">internally: </tspan><tspan fill="#f1f3f6">heartbeat</tspan><tspan fill="#8ab4f8"> [isConnected]</tspan><tspan fill="#f6c177"> / ackPing</tspan></text>
+      <text x="1999.46" y="680.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">focusViewer</tspan><tspan fill="#f6c177"> / switchPane</tspan></text>
+      <text x="1999.46" y="702.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">hardReload</tspan></text>
+      <text x="1999.46" y="724.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">AFTER 5m</tspan><tspan fill="#8ab4f8"> [isIdle]</tspan><tspan fill="#f6c177"> / lockSession</tspan></text>
+    </g>
+    <g class="card" data-state-id="routeMode">
+      <rect x="2079.46" y="453" width="184.58" height="86" rx="8" ry="8" fill="#2f3339" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 2087.46 453 H 2256.04 Q 2264.04 453 2264.04 461 V 483 H 2079.46 V 461 Q 2079.46 453 2087.46 453 Z" fill="#8c6228"/>
+      <line x1="2079.46" y1="483" x2="2264.04" y2="483" stroke="#181a1e" stroke-width="1"/>
+      <text x="2091.46" y="472.5" class="hsm-title" font-size="12.5">◇ routeMode</text>
+      <path d="M 2080.46 483 H 2263.04 V 531 Q 2263.04 538 2256.04 538 H 2087.46 Q 2080.46 538 2080.46 531 V 483 Z" fill="#24272c"/>
+      <line x1="2080.46" y1="483" x2="2263.04" y2="483" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="2091.46" y="503.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">when</tspan><tspan fill="#8ab4f8"> [hasWriteAccess]</tspan></text>
+      <text x="2091.46" y="525.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">else</tspan></text>
+    </g>
+    <g class="card" data-state-id="viewer">
+      <rect x="2340.04" y="464" width="148" height="64" rx="8" ry="8" fill="#2f3339" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 2348.04 464 H 2480.04 Q 2488.04 464 2488.04 472 V 494 H 2340.04 V 472 Q 2340.04 464 2348.04 464 Z" fill="#3f4b5b"/>
+      <line x1="2340.04" y1="494" x2="2488.04" y2="494" stroke="#181a1e" stroke-width="1"/>
+      <text x="2352.04" y="483.5" class="hsm-title" font-size="12.5">viewer</text>
+      <path d="M 2341.04 494 H 2487.04 V 520 Q 2487.04 527 2480.04 527 H 2348.04 Q 2341.04 527 2341.04 520 V 494 Z" fill="#24272c"/>
+      <line x1="2341.04" y1="494" x2="2487.04" y2="494" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="2352.04" y="514.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">elevate</tspan></text>
+    </g>
+    <g class="card" data-state-id="editor">
+      <rect x="2564.04" y="382" width="482" height="228" rx="8" ry="8" fill="#2f3339" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 2572.04 382 H 3038.04 Q 3046.04 382 3046.04 390 V 412 H 2564.04 V 390 Q 2564.04 382 2572.04 382 Z" fill="#355d7a"/>
+      <line x1="2564.04" y1="412" x2="3046.04" y2="412" stroke="#181a1e" stroke-width="1"/>
+      <text x="2576.04" y="401.5" class="hsm-title" font-size="12.5">▼ editor</text>
+      <path d="M 2565.04 576 H 3045.04 V 602 Q 3045.04 609 3038.04 609 H 2572.04 Q 2565.04 609 2565.04 602 V 576 Z" fill="#24272c"/>
+      <line x1="2565.04" y1="576" x2="3045.04" y2="576" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="2576.04" y="596.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">completion</tspan><tspan fill="#8ab4f8"> [autoPromote]</tspan></text>
+    </g>
+    <g class="card" data-state-id="drafting">
+      <rect x="2640.04" y="440" width="148" height="108" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 2648.04 440 H 2780.04 Q 2788.04 440 2788.04 448 V 470 H 2640.04 V 448 Q 2640.04 440 2648.04 440 Z" fill="#3f4b5b"/>
+      <line x1="2640.04" y1="470" x2="2788.04" y2="470" stroke="#181a1e" stroke-width="1"/>
+      <text x="2652.04" y="459.5" class="hsm-title" font-size="12.5">drafting</text>
+      <path d="M 2641.04 470 H 2787.04 V 540 Q 2787.04 547 2780.04 547 H 2648.04 Q 2641.04 547 2641.04 540 V 470 Z" fill="#24272c"/>
+      <line x1="2641.04" y1="470" x2="2787.04" y2="470" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="2652.04" y="490.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">markReady</tspan></text>
+      <text x="2652.04" y="512.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">publish</tspan></text>
+      <text x="2652.04" y="534.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">panic</tspan></text>
+    </g>
+    <g class="card" data-state-id="doneEditing">
+      <rect x="2864.04" y="473" width="148" height="42" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 2872.04 473 H 3004.04 Q 3012.04 473 3012.04 481 V 503 H 2864.04 V 481 Q 2864.04 473 2872.04 473 Z" fill="#3d6b47"/>
+      <line x1="2864.04" y1="503" x2="3012.04" y2="503" stroke="#181a1e" stroke-width="1"/>
+      <text x="2876.04" y="492.5" class="hsm-title" font-size="12.5">◉ doneEditing</text>
+    </g>
+    <g class="card" data-state-id="workerPool">
+      <rect x="845.21" y="325" width="810" height="340" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 853.21 325 H 1647.21 Q 1655.21 325 1655.21 333 V 355 H 845.21 V 333 Q 845.21 325 853.21 325 Z" fill="#5e4175"/>
+      <line x1="845.21" y1="355" x2="1655.21" y2="355" stroke="#181a1e" stroke-width="1"/>
+      <text x="857.21" y="344.5" class="hsm-title" font-size="12.5">▼ ‖ workerPool</text>
+      <text x="917.21" y="370" class="hsm-mono" font-size="10" fill="#9aa4b2" opacity="0.85">syncRegion</text>
+      <text x="917.21" y="536" class="hsm-mono" font-size="10" fill="#9aa4b2" opacity="0.85">indexRegion</text>
+      <line x1="847.21" y1="521" x2="1653.21" y2="521" stroke="#535a66" stroke-width="1.25" stroke-dasharray="6 4"/>
+    </g>
+    <g class="card" data-state-id="syncIdle">
+      <rect x="959.21" y="417" width="148" height="64" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 967.21 417 H 1099.21 Q 1107.21 417 1107.21 425 V 447 H 959.21 V 425 Q 959.21 417 967.21 417 Z" fill="#3f4b5b"/>
+      <line x1="959.21" y1="447" x2="1107.21" y2="447" stroke="#181a1e" stroke-width="1"/>
+      <text x="971.21" y="436.5" class="hsm-title" font-size="12.5">syncIdle</text>
+      <path d="M 960.21 447 H 1106.21 V 473 Q 1106.21 480 1099.21 480 H 967.21 Q 960.21 480 960.21 473 V 447 Z" fill="#24272c"/>
+      <line x1="960.21" y1="447" x2="1106.21" y2="447" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="971.21" y="467.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">startSync</tspan></text>
+    </g>
+    <g class="card" data-state-id="syncActive">
+      <rect x="1183.21" y="395" width="148" height="108" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 1191.21 395 H 1323.21 Q 1331.21 395 1331.21 403 V 425 H 1183.21 V 403 Q 1183.21 395 1191.21 395 Z" fill="#3f4b5b"/>
+      <line x1="1183.21" y1="425" x2="1331.21" y2="425" stroke="#181a1e" stroke-width="1"/>
+      <text x="1195.21" y="414.5" class="hsm-title" font-size="12.5">syncActive</text>
+      <path d="M 1184.21 425 H 1330.21 V 495 Q 1330.21 502 1323.21 502 H 1191.21 Q 1184.21 502 1184.21 495 V 425 Z" fill="#24272c"/>
+      <line x1="1184.21" y1="425" x2="1330.21" y2="425" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="1195.21" y="445.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">syncDone</tspan></text>
+      <text x="1195.21" y="467.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">parkQuiesce</tspan></text>
+      <text x="1195.21" y="489.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">ioError</tspan></text>
+    </g>
+    <g class="card" data-state-id="syncFin">
+      <rect x="1407.21" y="428" width="148" height="42" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 1415.21 428 H 1547.21 Q 1555.21 428 1555.21 436 V 458 H 1407.21 V 436 Q 1407.21 428 1415.21 428 Z" fill="#3d6b47"/>
+      <line x1="1407.21" y1="458" x2="1555.21" y2="458" stroke="#181a1e" stroke-width="1"/>
+      <text x="1419.21" y="447.5" class="hsm-title" font-size="12.5">◉ syncFin</text>
+    </g>
+    <g class="card" data-state-id="indexCold">
+      <rect x="959.21" y="572" width="148" height="64" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 967.21 572 H 1099.21 Q 1107.21 572 1107.21 580 V 602 H 959.21 V 580 Q 959.21 572 967.21 572 Z" fill="#3f4b5b"/>
+      <line x1="959.21" y1="602" x2="1107.21" y2="602" stroke="#181a1e" stroke-width="1"/>
+      <text x="971.21" y="591.5" class="hsm-title" font-size="12.5">indexCold</text>
+      <path d="M 960.21 602 H 1106.21 V 628 Q 1106.21 635 1099.21 635 H 967.21 Q 960.21 635 960.21 628 V 602 Z" fill="#24272c"/>
+      <line x1="960.21" y1="602" x2="1106.21" y2="602" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="971.21" y="622.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">warmUp</tspan></text>
+    </g>
+    <g class="card" data-state-id="indexWarm">
+      <rect x="1183.21" y="561" width="148" height="86" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 1191.21 561 H 1323.21 Q 1331.21 561 1331.21 569 V 591 H 1183.21 V 569 Q 1183.21 561 1191.21 561 Z" fill="#3f4b5b"/>
+      <line x1="1183.21" y1="591" x2="1331.21" y2="591" stroke="#181a1e" stroke-width="1"/>
+      <text x="1195.21" y="580.5" class="hsm-title" font-size="12.5">indexWarm</text>
+      <path d="M 1184.21 591 H 1330.21 V 639 Q 1330.21 646 1323.21 646 H 1191.21 Q 1184.21 646 1184.21 639 V 591 Z" fill="#24272c"/>
+      <line x1="1184.21" y1="591" x2="1330.21" y2="591" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="1195.21" y="611.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">indexDone</tspan></text>
+      <text x="1195.21" y="633.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">parkQuiesce</tspan></text>
+    </g>
+    <g class="card" data-state-id="indexFin">
+      <rect x="1407.21" y="583" width="148" height="42" rx="8" ry="8" fill="#343940" stroke="#444a54" stroke-width="1.25"/>
+      <path d="M 1415.21 583 H 1547.21 Q 1555.21 583 1555.21 591 V 613 H 1407.21 V 591 Q 1407.21 583 1415.21 583 Z" fill="#3d6b47"/>
+      <line x1="1407.21" y1="613" x2="1555.21" y2="613" stroke="#181a1e" stroke-width="1"/>
+      <text x="1419.21" y="602.5" class="hsm-title" font-size="12.5">◉ indexFin</text>
+    </g>
+    <g class="card" data-state-id="joinAll">
+      <rect x="1731.21" y="452" width="164.25" height="86" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 1739.21 452 H 1887.46 Q 1895.46 452 1895.46 460 V 482 H 1731.21 V 460 Q 1731.21 452 1739.21 452 Z" fill="#2e6b62"/>
+      <line x1="1731.21" y1="482" x2="1895.46" y2="482" stroke="#181a1e" stroke-width="1"/>
+      <text x="1743.21" y="471.5" class="hsm-title" font-size="12.5">⫣ joinAll</text>
+      <path d="M 1732.21 482 H 1894.46 V 530 Q 1894.46 537 1887.46 537 H 1739.21 Q 1732.21 537 1732.21 530 V 482 Z" fill="#24272c"/>
+      <line x1="1732.21" y1="482" x2="1894.46" y2="482" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="1743.21" y="502.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">when</tspan><tspan fill="#8ab4f8"> [hasWarnings]</tspan></text>
+      <text x="1743.21" y="524.5" class="hsm-mono" font-size="11"><tspan fill="#f1f3f6">else</tspan></text>
+    </g>
+    <g class="card" data-state-id="cleanExit">
+      <rect x="2479.75" y="766" width="148" height="42" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 2487.75 766 H 2619.75 Q 2627.75 766 2627.75 774 V 796 H 2479.75 V 774 Q 2479.75 766 2487.75 766 Z" fill="#2e6b62"/>
+      <line x1="2479.75" y1="796" x2="2627.75" y2="796" stroke="#181a1e" stroke-width="1"/>
+      <text x="2491.75" y="785.5" class="hsm-title" font-size="12.5">◉ cleanExit</text>
+    </g>
+    <g class="card" data-state-id="fatalError">
+      <rect x="3241.42" y="474" width="148" height="42" rx="8" ry="8" fill="#2a2d32" stroke="#444a54" stroke-width="1.25" filter="url(#card-shadow)"/>
+      <path d="M 3249.42 474 H 3381.42 Q 3389.42 474 3389.42 482 V 504 H 3241.42 V 482 Q 3241.42 474 3249.42 474 Z" fill="#7d3438"/>
+      <line x1="3241.42" y1="504" x2="3389.42" y2="504" stroke="#181a1e" stroke-width="1"/>
+      <text x="3253.42" y="493.5" class="hsm-title" font-size="12.5">⊗ fatalError</text>
+    </g>
+  </g>
+  <g class="wires">
+    <g class="hsm-wire" data-wire-id="w20" data-chain="chain_20">
+      <path d="M 2612.04 455 C 2624.64 455, 2627.44 455, 2640.04 455" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 2612.04 455 C 2624.64 455, 2627.44 455, 2640.04 455" stroke="#98c379" stroke-width="1.8"/>
+      <polygon points="2633.54,455 2626.04,459 2626.04,451" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w21" data-chain="chain_10">
+      <path d="M 2564.04 455 C 2600.04 455, 2604.04 455, 2640.04 455" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2564.04 455 C 2600.04 455, 2604.04 455, 2640.04 455" stroke="#c678dd" stroke-width="2.1"/>
+      <polygon points="2633.54,455 2626.04,459 2626.04,451" fill="#c678dd"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w24" data-chain="chain_24">
+      <path d="M 2788.04 509 C 2824.04 509, 2828.04 488, 2864.04 488" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2788.04 509 C 2824.04 509, 2828.04 488, 2864.04 488" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2857.54,488.15 2850.14,492.33 2849.95,484.33" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w8" data-chain="chain_8">
+      <path d="M 2051.46 468 C 2064.06 468, 2066.86 468, 2079.46 468" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 2051.46 468 C 2064.06 468, 2066.86 468, 2079.46 468" stroke="#98c379" stroke-width="1.8"/>
+      <polygon points="2072.96,468 2065.46,472 2065.46,464" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w9" data-chain="chain_9">
+      <path d="M 2536.04 377 C 2548.64 377, 2551.44 397, 2564.04 397" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 2536.04 377 C 2548.64 377, 2551.44 397, 2564.04 397" stroke="#c678dd" stroke-width="1.8" stroke-dasharray="6 4"/>
+      <polygon points="2557.55,396.58 2549.81,400.1 2550.32,392.11" fill="#c678dd"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w10" data-chain="chain_10">
+      <path d="M 2536.04 419 C 2548.64 419, 2551.44 455, 2564.04 455" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 2536.04 419 C 2548.64 419, 2551.44 455, 2564.04 455" stroke="#c678dd" stroke-width="1.8" stroke-dasharray="6 4"/>
+      <polygon points="2557.58,454.25 2549.67,457.37 2550.59,449.42" fill="#c678dd"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w11" data-chain="chain_4">
+      <path d="M 1987.46 479 C 2030.36 479, 2053.46 470.6, 2053.46 455 C 2053.46 428, 2053.46 401, 2053.46 374 C 2053.46 360.08, 2063.54 350, 2077.46 350 C 2142.65 350, 2207.85 350, 2273.04 350 C 2286.96 350, 2297.04 360.08, 2297.04 374 C 2297.04 401, 2297.04 428, 2297.04 455 C 2297.04 470.6, 2312.09 479, 2340.04 479" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1987.46 479 C 2030.36 479, 2053.46 470.6, 2053.46 455 C 2053.46 428, 2053.46 401, 2053.46 374 C 2053.46 360.08, 2063.54 350, 2077.46 350 C 2142.65 350, 2207.85 350, 2273.04 350 C 2286.96 350, 2297.04 360.08, 2297.04 374 C 2297.04 401, 2297.04 428, 2297.04 455 C 2297.04 470.6, 2312.09 479, 2340.04 479" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="2333.54,478.92 2325.99,482.83 2326.09,474.83" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w17" data-chain="chain_17">
+      <path d="M 2264.04 500 C 2291.99 500, 2307.04 491.6, 2307.04 476 C 2307.04 445.33, 2307.04 414.67, 2307.04 384 C 2307.04 370.08, 2317.12 360, 2331.04 360 C 2390.49 360, 2449.94 360, 2509.39 360 C 2519.05 360, 2526.04 366.99, 2526.04 376.65 C 2526.04 377.88, 2526.04 379.12, 2526.04 380.35 C 2526.04 391.17, 2539.34 397, 2564.04 397" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2264.04 500 C 2291.99 500, 2307.04 491.6, 2307.04 476 C 2307.04 445.33, 2307.04 414.67, 2307.04 384 C 2307.04 370.08, 2317.12 360, 2331.04 360 C 2390.49 360, 2449.94 360, 2509.39 360 C 2519.05 360, 2526.04 366.99, 2526.04 376.65 C 2526.04 377.88, 2526.04 379.12, 2526.04 380.35 C 2526.04 391.17, 2539.34 397, 2564.04 397" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2557.54,396.94 2550,400.87 2550.08,392.87" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w18" data-chain="chain_18">
+      <path d="M 2264.04 522 C 2300.04 522, 2304.04 479, 2340.04 479" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2264.04 522 C 2300.04 522, 2304.04 479, 2340.04 479" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2333.55,479.31 2326.25,483.67 2325.86,475.68" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w19" data-chain="chain_19">
+      <path d="M 2488.04 511 C 2524.04 511, 2528.04 397, 2564.04 397" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2488.04 511 C 2524.04 511, 2528.04 397, 2564.04 397" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2557.59,397.83 2550.66,402.75 2549.64,394.82" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w22" data-chain="chain_12">
+      <path d="M 3046.04 593 C 3082.04 593, 3084.04 592, 3120.04 592" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3046.04 593 C 3082.04 593, 3084.04 592, 3120.04 592" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="3113.54,592.01 3106.04,596.02 3106.04,588.02" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w25" data-chain="chain_13">
+      <path d="M 2788.04 531 C 2927.48 531, 2980.6 620, 3120.04 620" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2788.04 531 C 2927.48 531, 2980.6 620, 3120.04 620" stroke="#e06c75" stroke-width="2.1"/>
+      <polygon points="3113.54,619.83 3105.94,623.64 3106.15,615.64" fill="#e06c75"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w30" data-chain="chain_30">
+      <path d="M 931.21 432 C 943.81 432, 946.61 432, 959.21 432" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 931.21 432 C 943.81 432, 946.61 432, 959.21 432" stroke="#98c379" stroke-width="1.8"/>
+      <polygon points="952.71,432 945.21,436 945.21,428" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w32" data-chain="chain_32">
+      <path d="M 1107.21 464 C 1143.21 464, 1147.21 410, 1183.21 410" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1107.21 464 C 1143.21 464, 1147.21 410, 1183.21 410" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1176.72,410.4 1169.48,414.84 1168.99,406.86" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w33" data-chain="chain_33">
+      <path d="M 1331.21 442 C 1367.21 442, 1371.21 443, 1407.21 443" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1331.21 442 C 1367.21 442, 1371.21 443, 1407.21 443" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1400.71,442.99 1393.2,446.98 1393.21,438.98" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w36" data-chain="chain_36">
+      <path d="M 931.21 587 C 943.81 587, 946.61 587, 959.21 587" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 931.21 587 C 943.81 587, 946.61 587, 959.21 587" stroke="#98c379" stroke-width="1.8"/>
+      <polygon points="952.71,587 945.21,591 945.21,583" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w38" data-chain="chain_38">
+      <path d="M 1107.21 619 C 1143.21 619, 1147.21 576, 1183.21 576" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1107.21 619 C 1143.21 619, 1147.21 576, 1183.21 576" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1176.72,576.31 1169.42,580.67 1169.03,572.68" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w39" data-chain="chain_39">
+      <path d="M 1331.21 608 C 1367.21 608, 1371.21 598, 1407.21 598" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1331.21 608 C 1367.21 608, 1371.21 598, 1407.21 598" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1400.71,598.07 1393.25,602.16 1393.16,594.16" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w26" data-chain="chain_12">
+      <path d="M 845.21 493 C 869.54 493, 882.65 484.6, 882.65 469 C 882.65 427.83, 882.65 386.67, 882.65 345.5 C 882.65 342.89, 880.76 341, 878.15 341 C 877.81 341, 877.48 341, 877.15 341 C 874.54 341, 872.65 342.89, 872.65 345.5 C 872.65 359, 872.65 372.5, 872.65 386 C 872.65 401.6, 981.34 410, 1183.21 410" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 845.21 493 C 869.54 493, 882.65 484.6, 882.65 469 C 882.65 427.83, 882.65 386.67, 882.65 345.5 C 882.65 342.89, 880.76 341, 878.15 341 C 877.81 341, 877.48 341, 877.15 341 C 874.54 341, 872.65 342.89, 872.65 345.5 C 872.65 359, 872.65 372.5, 872.65 386 C 872.65 401.6, 981.34 410, 1183.21 410" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="1176.71,409.99 1169.2,413.98 1169.21,405.98" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w27" data-chain="chain_12">
+      <path d="M 845.21 493 C 876.04 493, 892.65 501.4, 892.65 517 C 892.65 568, 892.65 619, 892.65 670 C 892.65 675.22, 888.87 679, 883.65 679 C 882.98 679, 882.31 679, 881.65 679 C 876.43 679, 872.65 675.22, 872.65 670 C 872.65 646.67, 872.65 623.33, 872.65 600 C 872.65 584.4, 981.34 576, 1183.21 576" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 845.21 493 C 876.04 493, 892.65 501.4, 892.65 517 C 892.65 568, 892.65 619, 892.65 670 C 892.65 675.22, 888.87 679, 883.65 679 C 882.98 679, 882.31 679, 881.65 679 C 876.43 679, 872.65 675.22, 872.65 670 C 872.65 646.67, 872.65 623.33, 872.65 600 C 872.65 584.4, 981.34 576, 1183.21 576" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="1176.71,576.01 1169.21,580.02 1169.2,572.02" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w34" data-chain="chain_28">
+      <path d="M 1331.21 464 C 1349.41 464, 1359.21 455.6, 1359.21 440 C 1359.21 415, 1359.21 390, 1359.21 365 C 1359.21 351.08, 1369.29 341, 1383.21 341 C 1448.05 341, 1512.89 341, 1577.73 341 C 1591.65 341, 1601.73 351.08, 1601.73 365 C 1601.73 390, 1601.73 415, 1601.73 440 C 1601.73 455.6, 1620.45 464, 1655.21 464" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1331.21 464 C 1349.41 464, 1359.21 455.6, 1359.21 440 C 1359.21 415, 1359.21 390, 1359.21 365 C 1359.21 351.08, 1369.29 341, 1383.21 341 C 1448.05 341, 1512.89 341, 1577.73 341 C 1591.65 341, 1601.73 351.08, 1601.73 365 C 1601.73 390, 1601.73 415, 1601.73 440 C 1601.73 455.6, 1620.45 464, 1655.21 464" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="1648.71,463.94 1641.17,467.86 1641.25,459.86" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w35" data-chain="chain_29">
+      <path d="M 1331.21 486 C 1357.21 486, 1371.21 494.4, 1371.21 510 C 1371.21 558.33, 1371.21 606.67, 1371.21 655 C 1371.21 668.92, 1381.29 679, 1395.21 679 C 1459.25 679, 1523.29 679, 1587.33 679 C 1595.68 679, 1601.73 672.95, 1601.73 664.6 C 1601.73 663.53, 1601.73 662.47, 1601.73 661.4 C 1601.73 652.04, 1620.45 647, 1655.21 647" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1331.21 486 C 1357.21 486, 1371.21 494.4, 1371.21 510 C 1371.21 558.33, 1371.21 606.67, 1371.21 655 C 1371.21 668.92, 1381.29 679, 1395.21 679 C 1459.25 679, 1523.29 679, 1587.33 679 C 1595.68 679, 1601.73 672.95, 1601.73 664.6 C 1601.73 663.53, 1601.73 662.47, 1601.73 661.4 C 1601.73 652.04, 1620.45 647, 1655.21 647" stroke="#e06c75" stroke-width="2.1"/>
+      <polygon points="1648.71,647.04 1641.23,651.08 1641.18,643.08" fill="#e06c75"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w40" data-chain="chain_28">
+      <path d="M 1331.21 630 C 1353.31 630, 1365.21 638.4, 1365.21 654 C 1365.21 657.67, 1365.21 661.33, 1365.21 665 C 1365.21 678.92, 1375.29 689, 1389.21 689 C 1455.38 689, 1521.55 689, 1587.73 689 C 1601.65 689, 1611.73 678.92, 1611.73 665 C 1611.73 661.33, 1611.73 657.67, 1611.73 654 C 1611.73 638.4, 1626.95 630, 1655.21 630" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1331.21 630 C 1353.31 630, 1365.21 638.4, 1365.21 654 C 1365.21 657.67, 1365.21 661.33, 1365.21 665 C 1365.21 678.92, 1375.29 689, 1389.21 689 C 1455.38 689, 1521.55 689, 1587.73 689 C 1601.65 689, 1611.73 678.92, 1611.73 665 C 1611.73 661.33, 1611.73 657.67, 1611.73 654 C 1611.73 638.4, 1626.95 630, 1655.21 630" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="1648.71,630.08 1641.26,634.17 1641.16,626.17" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w0" data-chain="chain_0">
+      <path d="M 88 451 C 100.6 451, 103.4 451, 116 451" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72"/>
+      <path d="M 88 451 C 100.6 451, 103.4 451, 116 451" stroke="#98c379" stroke-width="1.8"/>
+      <polygon points="109.5,451 102,455 102,447" fill="#98c379"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w1" data-chain="chain_1">
+      <path d="M 292.55 515 C 328.55 515, 332.55 456, 368.55 456" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 292.55 515 C 328.55 515, 332.55 456, 368.55 456" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="362.06,456.43 354.84,460.92 354.31,452.94" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w2" data-chain="chain_2">
+      <path d="M 292.55 537 C 317.25 537, 330.55 528.6, 330.55 513 C 330.55 393.33, 330.55 273.67, 330.55 154 C 330.55 140.08, 340.63 130, 354.55 130 C 877.19 130, 1399.82 130, 1922.46 130 C 1936.38 130, 1946.46 140.08, 1946.46 154 C 1946.46 160.33, 1946.46 166.67, 1946.46 173 C 1946.46 188.6, 1960.81 197, 1987.46 197" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 292.55 537 C 317.25 537, 330.55 528.6, 330.55 513 C 330.55 393.33, 330.55 273.67, 330.55 154 C 330.55 140.08, 340.63 130, 354.55 130 C 877.19 130, 1399.82 130, 1922.46 130 C 1936.38 130, 1946.46 140.08, 1946.46 154 C 1946.46 160.33, 1946.46 166.67, 1946.46 173 C 1946.46 188.6, 1960.81 197, 1987.46 197" stroke="#c678dd" stroke-width="2.1" stroke-dasharray="6 4"/>
+      <polygon points="1980.96,196.92 1973.41,200.82 1973.51,192.82" fill="#c678dd"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w3" data-chain="chain_3">
+      <path d="M 545.21 488 C 581.21 488, 585.21 467, 621.21 467" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 545.21 488 C 581.21 488, 585.21 467, 621.21 467" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="614.71,467.15 607.31,471.33 607.12,463.33" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w4" data-chain="chain_4">
+      <path d="M 545.21 510 C 569.91 510, 583.21 501.6, 583.21 486 C 583.21 378.67, 583.21 271.33, 583.21 164 C 583.21 150.08, 593.29 140, 607.21 140 C 1048.96 140, 1490.71 140, 1932.46 140 C 1946.38 140, 1956.46 150.08, 1956.46 164 C 1956.46 261, 1956.46 358, 1956.46 455 C 1956.46 470.6, 1967.31 479, 1987.46 479" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 545.21 510 C 569.91 510, 583.21 501.6, 583.21 486 C 583.21 378.67, 583.21 271.33, 583.21 164 C 583.21 150.08, 593.29 140, 607.21 140 C 1048.96 140, 1490.71 140, 1932.46 140 C 1946.38 140, 1956.46 150.08, 1956.46 164 C 1956.46 261, 1956.46 358, 1956.46 455 C 1956.46 470.6, 1967.31 479, 1987.46 479" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="1980.96,478.89 1973.39,482.76 1973.53,474.76" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w5" data-chain="chain_5">
+      <path d="M 545.21 532 C 569.91 532, 583.21 540.4, 583.21 556 C 583.21 652.67, 583.21 749.33, 583.21 846 C 583.21 859.92, 593.29 870, 607.21 870 C 1462.05 870, 2316.89 870, 3171.73 870 C 3185.65 870, 3195.73 859.92, 3195.73 846 C 3195.73 735, 3195.73 624, 3195.73 513 C 3195.73 497.4, 3211.72 489, 3241.42 489" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 545.21 532 C 569.91 532, 583.21 540.4, 583.21 556 C 583.21 652.67, 583.21 749.33, 583.21 846 C 583.21 859.92, 593.29 870, 607.21 870 C 1462.05 870, 2316.89 870, 3171.73 870 C 3185.65 870, 3195.73 859.92, 3195.73 846 C 3195.73 735, 3195.73 624, 3195.73 513 C 3195.73 497.4, 3211.72 489, 3241.42 489" stroke="#e06c75" stroke-width="2.1"/>
+      <polygon points="3234.92,489.07 3227.47,493.16 3227.37,485.16" fill="#e06c75"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w6" data-chain="chain_6">
+      <path d="M 769.21 499 C 943.09 499, 1009.33 410, 1183.21 410" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 769.21 499 C 943.09 499, 1009.33 410, 1183.21 410" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1176.71,410.13 1169.29,414.29 1169.13,406.29" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w7" data-chain="chain_7">
+      <path d="M 769.21 521 C 943.09 521, 1009.33 576, 1183.21 576" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 769.21 521 C 943.09 521, 1009.33 576, 1183.21 576" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1176.71,575.92 1169.16,579.82 1169.26,571.82" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w12" data-chain="chain_12">
+      <path d="M 3120.04 592 C 3156.24 592, 3175.73 600.4, 3175.73 616 C 3175.73 689.33, 3175.73 762.67, 3175.73 836 C 3175.73 849.92, 3165.65 860, 3151.73 860 C 2378.22 860, 1604.72 860, 831.21 860 C 817.29 860, 807.21 849.92, 807.21 836 C 807.21 729.67, 807.21 623.33, 807.21 517 C 807.21 501.4, 820.51 493, 845.21 493" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3120.04 592 C 3156.24 592, 3175.73 600.4, 3175.73 616 C 3175.73 689.33, 3175.73 762.67, 3175.73 836 C 3175.73 849.92, 3165.65 860, 3151.73 860 C 2378.22 860, 1604.72 860, 831.21 860 C 817.29 860, 807.21 849.92, 807.21 836 C 807.21 729.67, 807.21 623.33, 807.21 517 C 807.21 501.4, 820.51 493, 845.21 493" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="838.71,493.09 831.26,497.19 831.15,489.19" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w13" data-chain="chain_13">
+      <path d="M 3120.04 620 C 3171.02 620, 3190.44 489, 3241.42 489" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3120.04 620 C 3171.02 620, 3190.44 489, 3241.42 489" stroke="#e06c75" stroke-width="2.1"/>
+      <polygon points="3234.95,489.67 3227.9,494.42 3227.08,486.46" fill="#e06c75"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w14" data-chain="chain_14">
+      <path d="M 3120.04 677 C 3149.74 677, 3165.73 685.4, 3165.73 701 C 3165.73 739.33, 3165.73 777.67, 3165.73 816 C 3165.73 829.92, 3155.65 840, 3141.73 840 C 2751.31 840, 2360.88 840, 1970.46 840 C 1956.54 840, 1946.46 829.92, 1946.46 816 C 1946.46 711.67, 1946.46 607.33, 1946.46 503 C 1946.46 487.4, 2084.21 479, 2340.04 479" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3120.04 677 C 3149.74 677, 3165.73 685.4, 3165.73 701 C 3165.73 739.33, 3165.73 777.67, 3165.73 816 C 3165.73 829.92, 3155.65 840, 3141.73 840 C 2751.31 840, 2360.88 840, 1970.46 840 C 1956.54 840, 1946.46 829.92, 1946.46 816 C 1946.46 711.67, 1946.46 607.33, 1946.46 503 C 1946.46 487.4, 2084.21 479, 2340.04 479" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2333.54,479.01 2326.05,483.02 2326.03,475.02" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w15" data-chain="chain_15">
+      <path d="M 3120.04 699 C 3153.84 699, 3172.04 690.6, 3172.04 675 C 3172.04 511.33, 3172.04 347.67, 3172.04 184 C 3172.04 170.08, 3161.96 160, 3148.04 160 C 2746.4 160, 2344.75 160, 1943.11 160 C 1933.45 160, 1926.46 166.99, 1926.46 176.65 C 1926.46 177.88, 1926.46 179.12, 1926.46 180.35 C 1926.46 191.17, 1947.81 197, 1987.46 197" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3120.04 699 C 3153.84 699, 3172.04 690.6, 3172.04 675 C 3172.04 511.33, 3172.04 347.67, 3172.04 184 C 3172.04 170.08, 3161.96 160, 3148.04 160 C 2746.4 160, 2344.75 160, 1943.11 160 C 1933.45 160, 1926.46 166.99, 1926.46 176.65 C 1926.46 177.88, 1926.46 179.12, 1926.46 180.35 C 1926.46 191.17, 1947.81 197, 1987.46 197" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1980.96,196.96 1973.44,200.92 1973.48,192.92" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w16" data-chain="chain_16">
+      <path d="M 3120.04 721 C 3143.24 721, 3155.73 729.4, 3155.73 745 C 3155.73 782, 3155.73 819, 3155.73 856 C 3155.73 869.92, 3145.65 880, 3131.73 880 C 2122.49 880, 1113.24 880, 104 880 C 90.08 880, 80 869.92, 80 856 C 80 729, 80 602, 80 475 C 80 459.4, 92.6 451, 116 451" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 3120.04 721 C 3143.24 721, 3155.73 729.4, 3155.73 745 C 3155.73 782, 3155.73 819, 3155.73 856 C 3155.73 869.92, 3145.65 880, 3131.73 880 C 2122.49 880, 1113.24 880, 104 880 C 90.08 880, 80 869.92, 80 856 C 80 729, 80 602, 80 475 C 80 459.4, 92.6 451, 116 451" stroke="#d19a66" stroke-width="2.1"/>
+      <polygon points="109.5,451.09 102.06,455.2 101.94,447.2" fill="#d19a66"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w23" data-chain="chain_23">
+      <path d="M 2788.04 487 C 2802.34 487, 2810.04 478.6, 2810.04 463 C 2810.04 366.67, 2810.04 270.33, 2810.04 174 C 2810.04 160.08, 2799.96 150, 2786.04 150 C 2509.9 150, 2233.75 150, 1957.61 150 C 1945.34 150, 1936.46 158.88, 1936.46 171.15 C 1936.46 172.72, 1936.46 174.28, 1936.46 175.85 C 1936.46 189.6, 1954.31 197, 1987.46 197" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 2788.04 487 C 2802.34 487, 2810.04 478.6, 2810.04 463 C 2810.04 366.67, 2810.04 270.33, 2810.04 174 C 2810.04 160.08, 2799.96 150, 2786.04 150 C 2509.9 150, 2233.75 150, 1957.61 150 C 1945.34 150, 1936.46 158.88, 1936.46 171.15 C 1936.46 172.72, 1936.46 174.28, 1936.46 175.85 C 1936.46 189.6, 1954.31 197, 1987.46 197" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="1980.96,196.94 1973.42,200.87 1973.5,192.87" fill="#6ea8fe"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w28" data-chain="chain_28">
+      <path d="M 1655.21 547 C 1683.16 547, 1698.21 555.4, 1698.21 571 C 1698.21 649.33, 1698.21 727.67, 1698.21 806 C 1698.21 819.92, 1688.13 830, 1674.21 830 C 1154.14 830, 634.07 830, 114 830 C 100.08 830, 90 819.92, 90 806 C 90 695.67, 90 585.33, 90 475 C 90 459.4, 99.1 451, 116 451" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1655.21 547 C 1683.16 547, 1698.21 555.4, 1698.21 571 C 1698.21 649.33, 1698.21 727.67, 1698.21 806 C 1698.21 819.92, 1688.13 830, 1674.21 830 C 1154.14 830, 634.07 830, 114 830 C 100.08 830, 90 819.92, 90 806 C 90 695.67, 90 585.33, 90 475 C 90 459.4, 99.1 451, 116 451" stroke="#56d4c0" stroke-width="2.1"/>
+      <polygon points="109.5,451.13 102.08,455.28 101.92,447.28" fill="#56d4c0"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w29" data-chain="chain_29">
+      <path d="M 1655.21 647 C 1676.66 647, 1688.21 655.4, 1688.21 671 C 1688.21 722.67, 1688.21 774.33, 1688.21 826 C 1688.21 839.92, 1698.29 850, 1712.21 850 C 2195.38 850, 2678.56 850, 3161.73 850 C 3175.65 850, 3185.73 839.92, 3185.73 826 C 3185.73 721.67, 3185.73 617.33, 3185.73 513 C 3185.73 497.4, 3205.22 489, 3241.42 489" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1655.21 647 C 1676.66 647, 1688.21 655.4, 1688.21 671 C 1688.21 722.67, 1688.21 774.33, 1688.21 826 C 1688.21 839.92, 1698.29 850, 1712.21 850 C 2195.38 850, 2678.56 850, 3161.73 850 C 3175.65 850, 3185.73 839.92, 3185.73 826 C 3185.73 721.67, 3185.73 617.33, 3185.73 513 C 3185.73 497.4, 3205.22 489, 3241.42 489" stroke="#e06c75" stroke-width="2.1"/>
+      <polygon points="3234.92,489.06 3227.46,493.13 3227.38,485.13" fill="#e06c75"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w41" data-chain="chain_41">
+      <path d="M 1895.46 499 C 1934.1 499, 1948.82 197, 1987.46 197" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1895.46 499 C 1934.1 499, 1948.82 197, 1987.46 197" stroke="#c678dd" stroke-width="2.1" stroke-dasharray="6 4"/>
+      <polygon points="1981.26,198.95 1975.3,205.01 1972.9,197.38" fill="#c678dd"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w42" data-chain="chain_42">
+      <path d="M 1895.46 521 C 1922.11 521, 1936.46 529.4, 1936.46 545 C 1936.46 638.5, 1936.46 732, 1936.46 825.5 C 1936.46 828.11, 1934.57 830, 1931.96 830 C 1931.63 830, 1931.29 830, 1930.96 830 C 1928.35 830, 1926.46 828.11, 1926.46 825.5 C 1926.46 818.02, 1926.46 810.53, 1926.46 803.05 C 1926.46 788.72, 2120.11 781, 2479.75 781" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72"/>
+      <path d="M 1895.46 521 C 1922.11 521, 1936.46 529.4, 1936.46 545 C 1936.46 638.5, 1936.46 732, 1936.46 825.5 C 1936.46 828.11, 1934.57 830, 1931.96 830 C 1931.63 830, 1931.29 830, 1930.96 830 C 1928.35 830, 1926.46 828.11, 1926.46 825.5 C 1926.46 818.02, 1926.46 810.53, 1926.46 803.05 C 1926.46 788.72, 2120.11 781, 2479.75 781" stroke="#6ea8fe" stroke-width="2.1"/>
+      <polygon points="2473.25,781.01 2465.75,785.01 2465.75,777.01" fill="#6ea8fe"/>
+    </g>
+  </g>
+  <g class="sockets">
+    <circle cx="88" cy="451" r="5.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="116" cy="451" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="292.55" cy="515" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="292.55" cy="537" r="5" fill="#2a2d32" stroke="#c678dd" stroke-width="2.1"/>
+    <circle cx="368.55" cy="456" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="545.21" cy="488" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="545.21" cy="510" r="5" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="545.21" cy="532" r="5" fill="#2a2d32" stroke="#e06c75" stroke-width="2.1"/>
+    <circle cx="621.21" cy="467" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="769.21" cy="499" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="769.21" cy="521" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="1987.46" cy="197" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="3120.04" cy="677" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="3120.04" cy="699" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="3120.04" cy="721" r="5" fill="#2a2d32" stroke="#d19a66" stroke-width="2.1"/>
+    <circle cx="2051.46" cy="468" r="5.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <rect x="2526.04" y="368.5" width="20" height="17" rx="4" fill="#1b1d20" stroke="#e5c07b" stroke-width="1.3"/>
+    <text x="2536.04" y="380.5" text-anchor="middle" class="hsm-mono" font-size="9.5" font-weight="600" fill="#e5c07b">H</text>
+    <rect x="2526.04" y="410.5" width="20" height="17" rx="4" fill="#1b1d20" stroke="#e5c07b" stroke-width="1.3"/>
+    <text x="2536.04" y="422.5" text-anchor="middle" class="hsm-mono" font-size="9.5" font-weight="600" fill="#e5c07b">H*</text>
+    <polygon points="1987.46,473.5 1992.96,479 1987.46,484.5 1981.96,479" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="1996.46" y="460" width="44" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="2018.46" y="471.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#56d4c0">guest</text>
+    <polygon points="1987.46,501.5 1992.96,507 1987.46,512.5 1981.96,507" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="1996.46" y="488" width="44" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="2018.46" y="499.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#56d4c0">clean</text>
+    <polygon points="3120.04,586.5 3125.54,592 3120.04,597.5 3114.54,592" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="3046.64" y="573" width="64.4" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="3078.84" y="584.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#56d4c0">promoted</text>
+    <polygon points="3120.04,614.5 3125.54,620 3120.04,625.5 3114.54,620" fill="#e06c75" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="3053.44" y="601" width="57.6" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="3082.24" y="612.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#e06c75">aborted</text>
+    <circle cx="2079.46" cy="468" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="2264.04" cy="500" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2264.04" cy="522" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2340.04" cy="479" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="2488.04" cy="511" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2564.04" cy="397" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="3046.04" cy="593" r="5" fill="#2a2d32" stroke="#c678dd" stroke-width="2.1"/>
+    <circle cx="2612.04" cy="455" r="5.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <polygon points="2564.04,449.5 2569.54,455 2564.04,460.5 2558.54,455" fill="#c678dd" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="2573.04" y="436" width="44" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="2595.04" y="447.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#c678dd">clean</text>
+    <circle cx="2640.04" cy="455" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="2788.04" cy="487" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2788.04" cy="509" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2788.04" cy="531" r="5" fill="#2a2d32" stroke="#e06c75" stroke-width="2.1"/>
+    <circle cx="2864.04" cy="488" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="845.21" cy="340" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="931.21" cy="432" r="5.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="959.21" cy="432" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="1107.21" cy="464" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="1183.21" cy="410" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="1331.21" cy="442" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="1331.21" cy="464" r="5" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="1331.21" cy="486" r="5" fill="#2a2d32" stroke="#e06c75" stroke-width="2.1"/>
+    <circle cx="1407.21" cy="443" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="931.21" cy="587" r="5.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="959.21" cy="587" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="1107.21" cy="619" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="1183.21" cy="576" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="1331.21" cy="608" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="1331.21" cy="630" r="5" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="1407.21" cy="598" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <polygon points="845.21,487.5 850.71,493 845.21,498.5 839.71,493" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="854.21" y="474" width="44" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="876.21" y="485.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#56d4c0">turbo</text>
+    <rect x="1650.71" y="455" width="9" height="184" rx="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="1581.81" y="539" width="64.4" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="1614.01" y="550.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#56d4c0">quiesced</text>
+    <polygon points="1655.21,641.5 1660.71,647 1655.21,652.5 1649.71,647" fill="#e06c75" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="1602.21" y="628" width="44" height="16" rx="4" fill="#1b1d20" fill-opacity="0.88"/>
+    <text x="1624.21" y="639.5" text-anchor="middle" class="hsm-mono" font-size="10" font-weight="600" fill="#e06c75">fault</text>
+    <circle cx="1731.21" cy="467" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="1895.46" cy="499" r="5" fill="#2a2d32" stroke="#c678dd" stroke-width="2.1"/>
+    <circle cx="1895.46" cy="521" r="5" fill="#2a2d32" stroke="#6ea8fe" stroke-width="2.1"/>
+    <circle cx="2479.75" cy="781" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="3241.42" cy="489" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+  </g>
+  <g class="wire-labels">
+    <g class="wire-label" data-chain="chain_9">
+      <rect x="2506.5" y="377.5" width="87.08" height="19" rx="4" fill="#1b1d20" fill-opacity="0.95" stroke="#c678dd" stroke-opacity="0.65" stroke-width="1"/>
+      <text x="2550.04" y="390.5" text-anchor="middle" class="hsm-mono" font-size="10.2" fill="#cfd5df">/ restoreTab</text>
+    </g>
+    <g class="wire-label" data-chain="chain_4">
+      <rect x="2129.51" y="340.5" width="91.49" height="19" rx="4" fill="#1b1d20" fill-opacity="0.95" stroke="#56d4c0" stroke-opacity="0.65" stroke-width="1"/>
+      <text x="2175.25" y="353.5" text-anchor="middle" class="hsm-mono" font-size="10.2" fill="#cfd5df">/ setReadOnly</text>
+    </g>
+    <g class="wire-label" data-chain="chain_13">
+      <rect x="3134.04" y="545" width="93.38" height="19" rx="4" fill="#1b1d20" fill-opacity="0.95" stroke="#e06c75" stroke-opacity="0.65" stroke-width="1"/>
+      <text x="3180.73" y="558" text-anchor="middle" class="hsm-mono" font-size="10.2" fill="#cfd5df">/ recordCrash</text>
+    </g>
+    <g class="wire-label" data-chain="chain_28">
+      <rect x="802.68" y="820.5" width="182.84" height="19" rx="4" fill="#1b1d20" fill-opacity="0.95" stroke="#56d4c0" stroke-opacity="0.65" stroke-width="1"/>
+      <text x="894.1" y="833.5" text-anchor="middle" class="hsm-mono" font-size="10.2" fill="#cfd5df">[canShutdown] / logCleanStop</text>
+    </g>
+  </g>
+</svg>

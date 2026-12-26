@@ -1,0 +1,142 @@
+machine: PseudostateKitchenSink
+initial: boot
+
+states:
+  boot:
+    color: slate
+    entry: initTelemetry
+    on:
+      checkConfig: preflight
+      fastResume: { to: workspace, history: deep }
+
+  # Static Junction pseudostate
+  preflight:
+    type: junction
+    color: amber
+    branches:
+      - { guard: hasToken, to: forkWorkers }
+      - { guard: canGuestLogin, to: workspace, entry: guest }
+    else: fatalError
+
+  # Fork pseudostate splitting into orthogonal regions
+  forkWorkers:
+    type: fork
+    targets:
+      - syncActive
+      - indexWarm
+
+  # Composite state with internal, local, external, history, and border ports
+  workspace:
+    color: teal
+    initial: routeMode
+    shallowHistoryDefault: { to: editor, action: restoreTab }
+    deepHistoryDefault: { to: editor, entry: clean }
+    entry: mountWorkspace
+    do: autosaveLoop
+    exit: flushBuffers
+    defer: [exportPdf]
+
+    entryPoints:
+      guest: { to: viewer, action: setReadOnly }
+      clean: default
+
+    exitPoints:
+      promoted: { to: workerPool, entry: turbo }
+      aborted: { to: fatalError, action: recordCrash }
+
+    on:
+      # 1. Internal transition (no target -> badge row, no socket)
+      heartbeat: { guard: isConnected, action: ackPing }
+      # 2. Local downward transition (hollow socket -> child without exiting workspace)
+      focusViewer: { to: viewer, kind: local, action: switchPane }
+      # 3. External self-reset (filled socket -> exits & re-enters workspace)
+      hardReload: { to: workspace, kind: external }
+
+    after:
+      5m: { guard: isIdle, to: boot, action: lockSession }
+
+    states:
+      # Dynamic Choice pseudostate
+      routeMode:
+        type: choice
+        color: amber
+        branches:
+          - { guard: hasWriteAccess, to: editor }
+        else: viewer
+
+      viewer:
+        on:
+          elevate: editor
+
+      editor:
+        initial: drafting
+        entryPoints:
+          clean: drafting
+        completion:
+          - { guard: autoPromote, exit: promoted }
+        states:
+          drafting:
+            on:
+              # Upward local transition (completes editor / workspace locally)
+              markReady: { to: workspace, kind: local }
+              publish: doneEditing
+              panic: { exit: aborted }
+          # Final state
+          doneEditing:
+            type: finish
+
+  # Parallel state with Fork targets, Join barrier, and Sync vs Preempt ExitPoints
+  workerPool:
+    type: parallel
+    color: purple
+    entryPoints:
+      turbo: [syncActive, indexWarm]
+    exitPoints:
+      # 2-region synchronizing barrier pill
+      quiesced: { guard: canShutdown, to: boot, action: logCleanStop }
+      # 1-region preempting exit diamond
+      fault: fatalError
+
+    regions:
+      syncRegion:
+        initial: syncIdle
+        completion: joinAll
+        states:
+          syncIdle:
+            on: { startSync: syncActive }
+          syncActive:
+            on:
+              syncDone: syncFin
+              parkQuiesce: { exit: quiesced }
+              ioError: { exit: fault }
+          syncFin:
+            type: finish
+
+      indexRegion:
+        initial: indexCold
+        completion: joinAll
+        states:
+          indexCold:
+            on: { warmUp: indexWarm }
+          indexWarm:
+            on:
+              indexDone: indexFin
+              parkQuiesce: { exit: quiesced }
+          indexFin:
+            type: finish
+
+  # Join synchronization barrier outside ParallelState
+  joinAll:
+    type: join
+    branches:
+      - { guard: hasWarnings, to: workspace, history: shallow }
+    else: cleanExit
+
+  cleanExit:
+    type: finish
+    color: teal
+
+  # Terminate pseudostate
+  fatalError:
+    type: terminate
+    color: crimson

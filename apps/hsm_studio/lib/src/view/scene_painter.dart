@@ -20,6 +20,12 @@ final class ScenePainter extends CustomPainter {
   /// Optional selected [CardBox.id] highlighted with an accent rim.
   final String? selectedCardId;
 
+  /// Bundled sans-serif family name registered in `pubspec.yaml`.
+  static const sansFontFamily = 'HsmSans';
+
+  /// Bundled monospace family name registered in `pubspec.yaml`.
+  static const monoFontFamily = 'HsmMono';
+
   /// Creates a [ScenePainter].
   const ScenePainter({
     required this.scene,
@@ -95,7 +101,16 @@ final class ScenePainter extends CustomPainter {
   void _paintTitleBadge(Canvas canvas) {
     final title = scene.title;
     if (title == null || title.isEmpty) return;
-    final badgeW = title.length * 8.6 + 26;
+    final tp = _layoutText(
+      title,
+      TextStyle(
+        fontFamily: sansFontFamily,
+        color: _parseHex(ScenePalette.titleText),
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final badgeW = tp.width + 38;
     final rrect = RRect.fromRectAndRadius(
       Rect.fromLTWH(24, 18, badgeW, 28),
       const Radius.circular(6),
@@ -113,16 +128,7 @@ final class ScenePainter extends CustomPainter {
       4,
       Paint()..color = _parseHex(ScenePalette.wireBorder),
     );
-    _drawText(
-      canvas,
-      title,
-      const Offset(49, 24),
-      style: TextStyle(
-        color: _parseHex(ScenePalette.titleText),
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-      ),
-    );
+    tp.paint(canvas, Offset(49, 32 - tp.height / 2));
   }
 
   void _paintCard(Canvas canvas, CardBox card) {
@@ -144,6 +150,7 @@ final class ScenePainter extends CustomPainter {
     _paintCardHeader(canvas, card, rect, radius);
     _paintLifecycleStrip(canvas, card);
     _paintRegionBands(canvas, card);
+    _paintEntrySubRows(canvas, card);
     _paintHandlerStrip(canvas, card, radius);
 
     final isSelected = card.id == selectedCardId;
@@ -170,12 +177,10 @@ final class ScenePainter extends CustomPainter {
       rect.width,
       card.headerHeight,
     );
-    final headerRRect = RRect.fromRectAndCorners(
-      headerRect,
-      topLeft: radius,
-      topRight: radius,
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(headerRect, topLeft: radius, topRight: radius),
+      Paint()..color = _parseHex(card.headerColor),
     );
-    canvas.drawRRect(headerRRect, Paint()..color = _parseHex(card.headerColor));
     canvas.drawLine(
       Offset(rect.left, rect.top + card.headerHeight),
       Offset(rect.right, rect.top + card.headerHeight),
@@ -184,16 +189,18 @@ final class ScenePainter extends CustomPainter {
         ..strokeWidth = 1,
     );
 
-    final prefix = _headerPrefix(card);
-    _drawText(
-      canvas,
-      '$prefix${card.title}',
-      Offset(rect.left + 12, rect.top + 7),
-      style: TextStyle(
+    final titlePainter = _layoutText(
+      '${_headerPrefix(card)}${card.title}',
+      TextStyle(
+        fontFamily: sansFontFamily,
         color: _parseHex(ScenePalette.titleText),
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
+        fontSize: 12.2,
+        fontWeight: FontWeight.w700,
       ),
+    );
+    titlePainter.paint(
+      canvas,
+      Offset(rect.left + 12, rect.top + (card.headerHeight - titlePainter.height) / 2),
     );
 
     var rightX = rect.right - 10;
@@ -221,10 +228,10 @@ final class ScenePainter extends CustomPainter {
         badge,
         Offset(rightX + bw / 2, rect.top + 15),
         style: TextStyle(
+          fontFamily: monoFontFamily,
           color: _parseHex(ScenePalette.historyAccent),
-          fontSize: 10,
-          fontFamily: 'monospace',
-          fontWeight: FontWeight.w600,
+          fontSize: 9.8,
+          fontWeight: FontWeight.w700,
         ),
       );
       rightX -= 5;
@@ -239,16 +246,16 @@ final class ScenePainter extends CustomPainter {
           Rect.fromLTWH(rightX, rect.top + 6, bw, 18),
           const Radius.circular(9),
         ),
-        Paint()..color = const Color(0xA61B1D20),
+        Paint()..color = const Color(0xB81B1D20),
       );
       _drawCenteredText(
         canvas,
         tag,
         Offset(rightX + bw / 2, rect.top + 15),
         style: TextStyle(
+          fontFamily: monoFontFamily,
           color: _parseHex(ScenePalette.mutedText),
-          fontSize: 10,
-          fontFamily: 'monospace',
+          fontSize: 9.8,
         ),
       );
     }
@@ -280,7 +287,7 @@ final class ScenePainter extends CustomPainter {
         .entry => '▸',
         .doActivity => '↻',
         .exit => '✕',
-        .defer => '⏸',
+        .defer => '‖',
       };
       final accent = switch (row.kind) {
         .entry => ScenePalette.wireInitial,
@@ -290,7 +297,7 @@ final class ScenePainter extends CustomPainter {
       };
       final painter = TextPainter(
         text: TextSpan(
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+          style: const TextStyle(fontFamily: monoFontFamily, fontSize: 10.6),
           children: [
             TextSpan(text: icon, style: TextStyle(color: _parseHex(accent))),
             TextSpan(
@@ -299,7 +306,7 @@ final class ScenePainter extends CustomPainter {
             ),
             TextSpan(
               text: row.text,
-              style: TextStyle(color: _parseHex(ScenePalette.bodyText)),
+              style: TextStyle(color: _parseHex(ScenePalette.titleText)),
             ),
           ],
         ),
@@ -314,16 +321,15 @@ final class ScenePainter extends CustomPainter {
 
   void _paintRegionBands(Canvas canvas, CardBox card) {
     for (final band in card.regionBands) {
-      _drawText(
-        canvas,
+      final tp = _layoutText(
         band.title,
-        Offset(band.labelX, band.rect.top + 5),
-        style: TextStyle(
-          color: _parseHex(ScenePalette.mutedText).withValues(alpha: 0.85),
-          fontFamily: 'monospace',
-          fontSize: 10,
+        TextStyle(
+          fontFamily: monoFontFamily,
+          color: _parseHex(ScenePalette.mutedText),
+          fontSize: 9.8,
         ),
       );
+      tp.paint(canvas, Offset(band.labelX, band.rect.top + 12 - tp.height / 2));
     }
     final dividerPaint = Paint()
       ..color = _parseHex(ScenePalette.parallelDivider)
@@ -334,6 +340,34 @@ final class ScenePainter extends CustomPainter {
         Offset(card.rect.left + 2, y),
         Offset(card.rect.right - 2, y),
         dividerPaint,
+      );
+    }
+  }
+
+  void _paintEntrySubRows(Canvas canvas, CardBox card) {
+    for (final sub in card.entrySubRows) {
+      final r = _toRect(sub.rect);
+      final pill = RRect.fromRectAndRadius(r, const Radius.circular(4));
+      canvas.drawRRect(
+        pill,
+        Paint()..color = _parseHex(ScenePalette.wirePillSurface),
+      );
+      canvas.drawRRect(
+        pill,
+        Paint()
+          ..color = _parseHex(sub.color).withValues(alpha: 0.5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+      _drawCenteredText(
+        canvas,
+        sub.text,
+        r.center,
+        style: TextStyle(
+          fontFamily: monoFontFamily,
+          color: _parseHex(ScenePalette.titleText),
+          fontSize: 10,
+        ),
       );
     }
   }
@@ -360,39 +394,95 @@ final class ScenePainter extends CustomPainter {
     );
 
     for (final row in card.handlerRows) {
-      final painter = TextPainter(
-        text: TextSpan(
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-          children: [
-            if (row.isInternal)
-              TextSpan(
-                text: 'internally: ',
-                style: TextStyle(color: _parseHex(ScenePalette.mutedText)),
-              ),
-            TextSpan(
-              text: row.trigger,
-              style: TextStyle(color: _parseHex(ScenePalette.titleText)),
-            ),
-            if (row.guard case final guard?)
-              TextSpan(
-                text: ' [$guard]',
-                style: TextStyle(color: _parseHex(ScenePalette.guardText)),
-              ),
-            if (row.action case final action?)
-              TextSpan(
-                text: ' / $action',
-                style: TextStyle(color: _parseHex(ScenePalette.actionText)),
-              ),
-          ],
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(
-        canvas,
-        Offset(row.rect.left + 12, row.rect.centerY - painter.height / 2),
-      );
+      if (row.isInternal) {
+        _paintInternalHandlerRow(canvas, row);
+      } else {
+        _paintOutgoingHandlerRow(canvas, row);
+      }
     }
   }
+
+  void _paintInternalHandlerRow(Canvas canvas, HandlerRow row) {
+    final pillRect = Rect.fromLTWH(
+      row.rect.left + 8,
+      row.rect.top + 2,
+      math.max(24, row.rect.width - 16),
+      row.rect.height - 4,
+    );
+    final pill = RRect.fromRectAndRadius(pillRect, const Radius.circular(4));
+    canvas.drawRRect(
+      pill,
+      Paint()..color = _parseHex(ScenePalette.internalRowSurface),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()
+        ..color = _parseHex(ScenePalette.cardBorder).withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    final tp = _handlerTextPainter(row, includeInternalPrefix: true);
+    tp.paint(canvas, Offset(pillRect.left + 7, row.rect.centerY - tp.height / 2));
+  }
+
+  void _paintOutgoingHandlerRow(Canvas canvas, HandlerRow row) {
+    final tp = _handlerTextPainter(row, includeInternalPrefix: false);
+    final rightEdge = row.rect.right - (row.edgeKind == .local ? 11 : 9);
+    final pillW = math.min(row.rect.width - 18, math.max(36.0, tp.width + 14));
+    final pillRect = Rect.fromLTWH(
+      rightEdge - pillW,
+      row.rect.top + 2,
+      pillW,
+      row.rect.height - 4,
+    );
+    final pill = RRect.fromRectAndRadius(pillRect, const Radius.circular(4));
+    canvas.drawRRect(
+      pill,
+      Paint()..color = _parseHex(ScenePalette.outgoingPillSurface),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()
+        ..color = _parseHex(row.color).withValues(alpha: 0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    tp.paint(
+      canvas,
+      Offset(rightEdge - 7 - tp.width, row.rect.centerY - tp.height / 2),
+    );
+  }
+
+  TextPainter _handlerTextPainter(
+    HandlerRow row, {
+    required bool includeInternalPrefix,
+  }) => TextPainter(
+    text: TextSpan(
+      style: const TextStyle(fontFamily: monoFontFamily, fontSize: 10.5),
+      children: [
+        if (includeInternalPrefix)
+          TextSpan(
+            text: 'internal ',
+            style: TextStyle(color: _parseHex(ScenePalette.mutedText)),
+          ),
+        TextSpan(
+          text: row.trigger,
+          style: TextStyle(color: _parseHex(ScenePalette.titleText)),
+        ),
+        if (row.guard case final guard?)
+          TextSpan(
+            text: ' [$guard]',
+            style: TextStyle(color: _parseHex(ScenePalette.guardText)),
+          ),
+        if (row.action case final action?)
+          TextSpan(
+            text: ' / $action',
+            style: TextStyle(color: _parseHex(ScenePalette.actionText)),
+          ),
+      ],
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
 
   void _paintWire(Canvas canvas, WireNoodle wire) {
     if (wire.segments.isEmpty) return;
@@ -404,7 +494,6 @@ final class ScenePainter extends CustomPainter {
     final path = _buildWirePath(wire.segments);
     final wireColor = _parseHex(wire.color).withValues(alpha: alpha);
 
-    // Dark noodle casing for clear visual crossings.
     canvas.drawPath(
       path,
       Paint()
@@ -416,7 +505,6 @@ final class ScenePainter extends CustomPainter {
         ..strokeWidth = wire.strokeWidth + 2.6,
     );
 
-    // Luminous hover halo across every segment in the compound PSSM chain.
     if (isHighlighted) {
       canvas.drawPath(
         path,
@@ -437,10 +525,13 @@ final class ScenePainter extends CustomPainter {
           ? wire.strokeWidth + 1.1
           : wire.strokeWidth;
 
-    if (wire.isDashed) {
-      _drawDashedPath(canvas, path, strokePaint);
-    } else {
-      canvas.drawPath(path, strokePaint);
+    switch (wire.strokeStyle) {
+      case .solid:
+        canvas.drawPath(path, strokePaint);
+      case .localDashed:
+        _drawDashedPath(canvas, path, strokePaint, dash: 7, gap: 3.5);
+      case .historyDotted:
+        _drawDashedPath(canvas, path, strokePaint, dash: 3, gap: 3);
     }
     _paintArrowhead(canvas, wire, wireColor);
   }
@@ -453,9 +544,9 @@ final class ScenePainter extends CustomPainter {
     final ux = mag > 1e-4 ? tangent.x / mag : 1.0;
     final uy = mag > 1e-4 ? tangent.y / mag : 0.0;
 
-    final headTip = Offset(tip.x - ux * 6.5, tip.y - uy * 6.5);
-    const arrowLen = 7.5;
-    const arrowHalfW = 4.0;
+    final headTip = Offset(tip.x - ux * 6.0, tip.y - uy * 6.0);
+    const arrowLen = 7.0;
+    const arrowHalfW = 3.8;
     final baseX = headTip.dx - ux * arrowLen;
     final baseY = headTip.dy - uy * arrowLen;
     final px = -uy * arrowHalfW;
@@ -484,12 +575,12 @@ final class ScenePainter extends CustomPainter {
       case .hollowRing:
         canvas.drawCircle(
           c,
-          5,
+          4.8,
           Paint()..color = _parseHex(ScenePalette.cardSurface(0)),
         );
         canvas.drawCircle(
           c,
-          5,
+          4.8,
           Paint()
             ..color = color
             ..style = PaintingStyle.stroke
@@ -507,16 +598,26 @@ final class ScenePainter extends CustomPainter {
         canvas.drawPath(path, rim);
       case .barrierPillBar:
         final bh = socket.barHeight ?? 26.0;
-        const bw = 9.0;
         final pill = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: c, width: bw, height: bh),
+          Rect.fromCenter(center: c, width: 9, height: bh),
           const Radius.circular(4.5),
         );
         canvas.drawRRect(pill, Paint()..color = color);
         canvas.drawRRect(pill, rim);
+      case .intakePillBar:
+        final bh = socket.barHeight ?? 18.0;
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: c, width: 7, height: bh),
+          const Radius.circular(3.5),
+        );
+        canvas.drawRRect(pill, Paint()..color = color);
+        canvas.drawRRect(pill, rim);
       case .initialDot:
-        canvas.drawCircle(c, 5.2, Paint()..color = color);
-        canvas.drawCircle(c, 5.2, rim);
+        canvas.drawCircle(c, 5, Paint()..color = color);
+        canvas.drawCircle(c, 5, rim);
+      case .initialCrownPin:
+        canvas.drawCircle(c, 3.2, Paint()..color = color);
+        canvas.drawCircle(c, 3.2, rim);
       case .historyShallow || .historyDeep:
         final text = socket.shape == .historyDeep ? 'H*' : 'H';
         final pill = RRect.fromRectAndRadius(
@@ -525,7 +626,7 @@ final class ScenePainter extends CustomPainter {
         );
         canvas.drawRRect(
           pill,
-          Paint()..color = _parseHex(ScenePalette.canvasBackground),
+          Paint()..color = _parseHex(ScenePalette.wirePillSurface),
         );
         canvas.drawRRect(
           pill,
@@ -539,41 +640,67 @@ final class ScenePainter extends CustomPainter {
           text,
           c,
           style: TextStyle(
+            fontFamily: monoFontFamily,
             color: color,
             fontSize: 9.5,
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         );
     }
 
-    if (socket.label case final label? when label.isNotEmpty) {
+    _paintSocketLabel(canvas, socket, c, color);
+  }
+
+  void _paintSocketLabel(
+    Canvas canvas,
+    SocketPort socket,
+    Offset c,
+    Color color,
+  ) {
+    final label = socket.label;
+    if (label == null || label.isEmpty) return;
+    final tp = _layoutText(
+      label,
+      TextStyle(
+        fontFamily: monoFontFamily,
+        color: color,
+        fontSize: 9.8,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final pillW = tp.width + 12;
+    const pillH = 16.0;
+    final double pillX;
+    final double pillY;
+    if (socket.labelPos case final pos?) {
+      pillX = pos.x;
+      pillY = pos.y;
+    } else {
       final isWest = socket.side == .west;
-      final pillW = label.length * 6.8 + 10;
-      const pillH = 16.0;
-      final pillX = isWest ? c.dx + 9 : c.dx - 9 - pillW;
-      final pillY = socket.shape == .barrierPillBar
+      pillX = isWest ? c.dx + 9 : c.dx - 9 - pillW;
+      pillY = socket.shape == .barrierPillBar
           ? c.dy - pillH / 2
-          : c.dy - pillH - 3;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(pillX, pillY, pillW, pillH),
-          const Radius.circular(4),
-        ),
-        Paint()..color = const Color(0xE01B1D20),
-      );
-      _drawCenteredText(
-        canvas,
-        label,
-        Offset(pillX + pillW / 2, pillY + pillH / 2),
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontFamily: 'monospace',
-          fontWeight: FontWeight.w600,
-        ),
-      );
+          : c.dy - pillH - 4;
     }
+    final pill = RRect.fromRectAndRadius(
+      Rect.fromLTWH(pillX, pillY, pillW, pillH),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()..color = _parseHex(ScenePalette.wirePillSurface),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()
+        ..color = color.withValues(alpha: 0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
+    );
+    tp.paint(
+      canvas,
+      Offset(pillX + (pillW - tp.width) / 2, pillY + (pillH - tp.height) / 2),
+    );
   }
 
   void _paintWireLabel(Canvas canvas, WireLabel label, String chainGroupId) {
@@ -585,13 +712,13 @@ final class ScenePainter extends CustomPainter {
       pill,
       Paint()
         ..color = _parseHex(
-          ScenePalette.canvasBackground,
-        ).withValues(alpha: 0.95 * alpha),
+          ScenePalette.wirePillSurface,
+        ).withValues(alpha: alpha),
     );
     canvas.drawRRect(
       pill,
       Paint()
-        ..color = _parseHex(label.color).withValues(alpha: 0.65 * alpha)
+        ..color = _parseHex(label.color).withValues(alpha: 0.45 * alpha)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
@@ -600,9 +727,9 @@ final class ScenePainter extends CustomPainter {
       label.text,
       Offset(label.center.x, label.center.y),
       style: TextStyle(
-        color: _parseHex(ScenePalette.bodyText).withValues(alpha: alpha),
-        fontFamily: 'monospace',
-        fontSize: 10.2,
+        fontFamily: monoFontFamily,
+        color: _parseHex(ScenePalette.titleText).withValues(alpha: alpha),
+        fontSize: 10,
       ),
     );
   }
@@ -643,9 +770,13 @@ final class ScenePainter extends CustomPainter {
     }
   }
 
-  void _drawDashedPath(Canvas canvas, Path path, Paint paint) {
-    const dash = 6.0;
-    const gap = 4.0;
+  void _drawDashedPath(
+    Canvas canvas,
+    Path path,
+    Paint paint, {
+    required double dash,
+    required double gap,
+  }) {
     for (final metric in path.computeMetrics()) {
       var dist = 0.0;
       while (dist < metric.length) {
@@ -666,25 +797,17 @@ final class ScenePainter extends CustomPainter {
       .parallel => '‖ ',
       .choice => '◇ ',
       .junction => '● ',
-      .fork => '⫢ ',
-      .join => '⫣ ',
+      .fork => '┣ ',
+      .join => '┫ ',
       .finish => '◉ ',
-      .terminate => '⊗ ',
+      .terminate => '✕ ',
     };
   }
 
-  void _drawText(
-    Canvas canvas,
-    String text,
-    Offset topLeft, {
-    required TextStyle style,
-  }) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, topLeft);
-  }
+  TextPainter _layoutText(String text, TextStyle style) => TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+  )..layout();
 
   void _drawCenteredText(
     Canvas canvas,
@@ -692,10 +815,7 @@ final class ScenePainter extends CustomPainter {
     Offset center, {
     required TextStyle style,
   }) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final tp = _layoutText(text, style);
     tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
   }
 
@@ -729,11 +849,7 @@ Future<Uint8List> rasterizeSceneToPng(
 
 Color _parseHex(String hex) {
   final clean = hex.startsWith('#') ? hex.substring(1) : hex;
-  if (clean.length == 6) {
-    return Color(int.parse('FF$clean', radix: 16));
-  }
-  if (clean.length == 8) {
-    return Color(int.parse(clean, radix: 16));
-  }
+  if (clean.length == 6) return Color(int.parse('FF$clean', radix: 16));
+  if (clean.length == 8) return Color(int.parse(clean, radix: 16));
   return const Color(0xFFFFFFFF);
 }

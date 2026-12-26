@@ -41,11 +41,11 @@ void main() {
       expect(svg, endsWith('</svg>\n'));
       expect(svg, contains('TrafficLight &amp; &lt;Demo&gt;'));
       expect(svg, contains('id="grid-major"'));
-      expect(svg, contains('internally: '));
+      expect(svg, contains('>internal <'));
       expect(svg, contains('data-chain='));
-      expect(svg, contains('stroke-dasharray="6 4"'));
+      expect(svg, contains('stroke-dasharray="3 3"'));
       expect(svg, contains('◇ check'));
-      expect(svg, contains('⊗ blink'));
+      expect(svg, contains('✕ blink'));
     });
 
     test('omits grid patterns when showGrid is false', () {
@@ -217,8 +217,8 @@ states:
       final scene = const SceneLayouter().layout(doc);
       final svg = const SvgEncoder().encode(scene);
       expect(svg, contains('● j'));
-      expect(svg, contains('⫢ f'));
-      expect(svg, contains('⫣ jn'));
+      expect(svg, contains('┣ f'));
+      expect(svg, contains('┫ jn'));
       expect(svg, contains('◉ done'));
       expect(svg, contains('rx="4.5"')); // barrierPillBar
 

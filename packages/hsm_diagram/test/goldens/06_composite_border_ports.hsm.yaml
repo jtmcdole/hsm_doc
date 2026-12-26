@@ -1,0 +1,40 @@
+machine: CompositeBorderPorts
+initial: idle
+
+states:
+  idle:
+    on:
+      openDefault: { to: workspace, entry: defStart, kind: external }
+      openWarm: { to: workspace, entry: warm, kind: external }
+      openCold: { to: workspace, entry: cold, kind: external }
+      probeSkip: { to: workspace, entry: bypass, kind: external }
+
+  workspace:
+    initial: bootMode
+    entry: mountDisk
+    exit: unmountDisk
+    entryPoints:
+      defStart: default
+      warm: { to: editing, action: restoreTabs }
+      cold:
+        - { to: indexing, guard: hasCache }
+        - bootMode
+      bypass: { exit: skipped, action: logPassThrough }
+    exitPoints:
+      done: { to: archived, action: flushChanges }
+      skipped: { to: idle, action: resetProbe }
+    states:
+      bootMode:
+        on:
+          loaded: { to: editing, kind: external }
+      indexing:
+        on:
+          indexed: { to: editing, kind: external }
+      editing:
+        on:
+          save: { exit: done }
+
+  archived:
+    color: green
+    on:
+      reopen: { to: idle, kind: external }

@@ -170,6 +170,40 @@ states:
       expect(doc.states['halt']!.effectiveType, NodeKind.terminate);
     });
 
+    test('supports both final and finish type aliases and default/defaultEntry ports', () {
+      const yaml = '''
+machine: Aliases
+initial: box
+states:
+  box:
+    initial: a
+    entryPoints:
+      viaNull:
+      viaDefault: default
+      viaDefaultEntry: defaultEntry
+      viaMap: { defaultEntry: true }
+    states:
+      a:
+        on:
+          end1: endFinal
+          end2: endFinish
+      endFinal:
+        type: final
+      endFinish:
+        type: finish
+''';
+      final doc = parseHsmYaml(yaml);
+      final box = doc.states['box']!;
+      expect(box.states['endFinal']!.effectiveType, NodeKind.finish);
+      expect(box.states['endFinish']!.effectiveType, NodeKind.finish);
+      expect(box.states['endFinish']!.toJson()['type'], 'final');
+      expect(box.entryPoints['viaNull']!.isDefaultEntry, isTrue);
+      expect(box.entryPoints['viaDefault']!.isDefaultEntry, isTrue);
+      expect(box.entryPoints['viaDefaultEntry']!.isDefaultEntry, isTrue);
+      expect(box.entryPoints['viaMap']!.isDefaultEntry, isTrue);
+      expect(const HsmValidator().validate(doc), isEmpty);
+    });
+
     test('throws HsmParseException with span on unrecognized keys', () {
       const badYaml = '''
 machine: Bad
