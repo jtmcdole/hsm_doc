@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -7,8 +8,24 @@ import 'code_editor_pane.dart';
 import 'scene_canvas_view.dart';
 import 'scene_painter.dart';
 
-/// Top-level two-pane HSM Studio shell pairing the `#141518` toolbar, draggable
-/// `38%/62%` split `#1b1d21` YAML code editor, and `#18191c` Blender canvas.
+/// Responsive width breakpoint separating desktop two-pane IDE (`>= 768px`)
+/// from mobile canvas-first mode with slide-out YAML drawer (`< 768px`).
+const double kCompactBreakpoint = 768.0;
+
+enum _MobileOverflowAction {
+  shareLink,
+  copySvg,
+  downloadSvg,
+  downloadPng,
+  toggleGrid,
+  reset100,
+}
+
+/// Top-level responsive HSM Studio shell:
+/// - Desktop (`>= 768px`): `#141518` full toolbar, draggable `38%/62%` split
+///   `#1b1d21` YAML code editor, `#18191c` Blender canvas, and status bar.
+/// - Mobile (`< 768px`): `SafeArea` compact header, full-bleed touch pan/zoom
+///   diagram canvas, and an exclusive left-edge slide-out YAML editor drawer.
 final class StudioPage extends StatefulWidget {
   /// ViewModel driving all studio state, linting, and export actions.
   final StudioViewModel viewModel;
@@ -27,20 +44,42 @@ final class StudioPage extends StatefulWidget {
   State<StudioPage> createState() => _StudioPageState();
 }
 
-final class _StudioPageState extends State<StudioPage> {
+final class _StudioPageState extends State<StudioPage>
+    with SingleTickerProviderStateMixin {
   late final CanvasViewportController _viewportController;
   late final bool _ownsController;
+  late final AnimationController _drawerController;
+  late final Animation<Offset> _drawerSlide;
+  late final Animation<double> _scrimFade;
+
   double _editorFraction = 0.38;
+  bool _mobileDrawerOpen = false;
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.viewportController == null;
-    _viewportController = widget.viewportController ?? CanvasViewportController();
+    _viewportController =
+        widget.viewportController ?? CanvasViewportController();
+    _drawerController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    final curved = CurvedAnimation(
+      parent: _drawerController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _drawerSlide = Tween<Offset>(
+      begin: const Offset(-1.0, 0.0),
+      end: Offset.zero,
+    ).animate(curved);
+    _scrimFade = Tween<double>(begin: 0.0, end: 1.0).animate(curved);
   }
 
   @override
   void dispose() {
+    _drawerController.dispose();
     if (_ownsController) _viewportController.dispose();
     super.dispose();
   }
@@ -61,8 +100,52 @@ final class _StudioPageState extends State<StudioPage> {
     _viewportController.zoomByFactor(1 / 1.18);
   }
 
+  void _openMobileDrawer() {
+    if (_mobileDrawerOpen) return;
+    setState(() => _mobileDrawerOpen = true);
+    unawaited(_drawerController.forward());
+  }
+
+  void _closeMobileDrawer() {
+    if (!_mobileDrawerOpen) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _mobileDrawerOpen = false);
+    unawaited(_drawerController.reverse());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.viewModel.requestCaretAutoPan();
+    });
+  }
+
+  void _handleMobileOverflow(_MobileOverflowAction action) {
+    switch (action) {
+      case .shareLink:
+        unawaited(widget.viewModel.copyShareLink());
+      case .copySvg:
+        unawaited(widget.viewModel.copySvg());
+      case .downloadSvg:
+        unawaited(widget.viewModel.exportSvg());
+      case .downloadPng:
+        unawaited(widget.viewModel.exportPng(rasterizeSceneToPng));
+      case .toggleGrid:
+        widget.viewModel.toggleGrid();
+      case .reset100:
+        _resetZoom100();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < kCompactBreakpoint;
+        return isCompact
+            ? _buildMobileShell(constraints.maxWidth)
+            : _buildDesktopShell();
+      },
+    );
+  }
+
+  Widget _buildDesktopShell() {
     return Scaffold(
       backgroundColor: const Color(0xFF18191C),
       body: Column(
@@ -83,6 +166,109 @@ final class _StudioPageState extends State<StudioPage> {
           ),
           _StudioStatusBar(viewModel: widget.viewModel),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMobileShell(double screenWidth) {
+    final drawerWidth = math.min(screenWidth * 0.92, 420.0);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF18191C),
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                _MobileStudioTopBar(
+                  viewModel: widget.viewModel,
+                  onOpenYaml: _openMobileDrawer,
+                  onFit: _fitScene,
+                  onOverflowAction: _handleMobileOverflow,
+                ),
+                Expanded(
+                  child: SceneCanvasView(
+                    viewModel: widget.viewModel,
+                    viewportController: _viewportController,
+                    isCompact: true,
+                    onOpenYamlDrawer: _openMobileDrawer,
+                  ),
+                ),
+              ],
+            ),
+            AnimatedBuilder(
+              animation: _drawerController,
+              builder: (context, child) {
+                final hidden =
+                    !_mobileDrawerOpen && _drawerController.isDismissed;
+                return IgnorePointer(
+                  ignoring: !_mobileDrawerOpen,
+                  child: Offstage(
+                    offstage: hidden,
+                    child: FadeTransition(
+                      opacity: _scrimFade,
+                      child: GestureDetector(
+                        key: const Key('hsm_mobile_drawer_scrim'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _closeMobileDrawer,
+                        child: Container(color: const Color(0x99000000)),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            AnimatedBuilder(
+              animation: _drawerController,
+              builder: (context, child) {
+                final hidden =
+                    !_mobileDrawerOpen && _drawerController.isDismissed;
+                return Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: drawerWidth,
+                  child: IgnorePointer(
+                    ignoring: !_mobileDrawerOpen,
+                    child: Offstage(
+                      offstage: hidden,
+                      child: SlideTransition(
+                        position: _drawerSlide,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: EdgeInsets.only(bottom: bottomInset),
+                child: Material(
+                  key: const Key('hsm_mobile_yaml_drawer'),
+                  color: const Color(0xFF1B1D21),
+                  elevation: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _MobileYamlDrawerHeader(
+                        viewModel: widget.viewModel,
+                        onClose: _closeMobileDrawer,
+                      ),
+                      Expanded(
+                        child: CodeEditorPane(
+                          viewModel: widget.viewModel,
+                          isCompact: true,
+                          showTopStrip: false,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -113,8 +299,10 @@ final class _StudioPageState extends State<StudioPage> {
                   if (totalW <= 0) return;
                   setState(() {
                     _editorFraction =
-                        (_editorFraction + details.delta.dx / totalW)
-                            .clamp(0.20, 0.65);
+                        (_editorFraction + details.delta.dx / totalW).clamp(
+                          0.20,
+                          0.65,
+                        );
                   });
                 },
                 child: Container(
@@ -143,6 +331,311 @@ final class _StudioPageState extends State<StudioPage> {
         );
       },
     );
+  }
+}
+
+final class _MobileStudioTopBar extends StatelessWidget {
+  final StudioViewModel viewModel;
+  final VoidCallback onOpenYaml;
+  final VoidCallback onFit;
+  final ValueChanged<_MobileOverflowAction> onOverflowAction;
+
+  const _MobileStudioTopBar({
+    required this.viewModel,
+    required this.onOpenYaml,
+    required this.onFit,
+    required this.onOverflowAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('hsm_mobile_top_bar'),
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: const BoxDecoration(
+        color: Color(0xFF141518),
+        border: Border(bottom: BorderSide(color: Color(0xFF282C34))),
+      ),
+      child: ListenableBuilder(
+        listenable: viewModel,
+        builder: (context, _) {
+          final hasErr = viewModel.hasErrors;
+          final hasWarn = viewModel.warningCount > 0;
+          final badgeColor = hasErr
+              ? const Color(0xFFE06C75)
+              : (hasWarn ? const Color(0xFFE5C07B) : null);
+
+          return Row(
+            children: [
+              _MobileYamlButton(badgeColor: badgeColor, onPressed: onOpenYaml),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _PresetDropdown(
+                  viewModel: viewModel,
+                  onFit: onFit,
+                  isExpanded: true,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _DirectionToggle(
+                viewModel: viewModel,
+                onFit: onFit,
+                compact: true,
+              ),
+              const SizedBox(width: 4),
+              _ToolbarIconButton(
+                key: const Key('hsm_zoom_fit'),
+                icon: Icons.fit_screen_outlined,
+                tooltip: 'Fit to screen',
+                onPressed: onFit,
+              ),
+              const SizedBox(width: 2),
+              PopupMenuButton<_MobileOverflowAction>(
+                key: const Key('hsm_mobile_overflow_menu'),
+                tooltip: 'More actions',
+                color: const Color(0xFF23262C),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 168),
+                onSelected: onOverflowAction,
+                icon: const Icon(
+                  Icons.more_horiz,
+                  size: 20,
+                  color: Color(0xFFE5EAF2),
+                ),
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: .shareLink,
+                    child: _OverflowItem(Icons.link, 'Share Link'),
+                  ),
+                  const PopupMenuItem(
+                    value: .copySvg,
+                    child: _OverflowItem(Icons.copy_outlined, 'Copy SVG'),
+                  ),
+                  const PopupMenuItem(
+                    value: .downloadSvg,
+                    child: _OverflowItem(
+                      Icons.download_outlined,
+                      'Download SVG',
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: .downloadPng,
+                    child: _OverflowItem(Icons.image_outlined, 'Download PNG'),
+                  ),
+                  PopupMenuItem(
+                    value: .toggleGrid,
+                    child: _OverflowItem(
+                      viewModel.showGrid ? Icons.grid_off : Icons.grid_on,
+                      viewModel.showGrid ? 'Hide Grid' : 'Show Grid',
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: .reset100,
+                    child: _OverflowItem(Icons.center_focus_weak, 'Reset 100%'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+final class _MobileYamlButton extends StatelessWidget {
+  final Color? badgeColor;
+  final VoidCallback onPressed;
+
+  const _MobileYamlButton({required this.badgeColor, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: const Key('hsm_mobile_yaml_button'),
+      onTap: onPressed,
+      borderRadius: BorderRadius.circular(6),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF23272E),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFF343A46)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.code, size: 15, color: Color(0xFF56D4C0)),
+                SizedBox(width: 4),
+                Text(
+                  'YAML',
+                  style: TextStyle(
+                    fontFamily: 'HsmMono',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFF1F3F6),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (badgeColor case final color?)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                key: const Key('hsm_mobile_yaml_badge'),
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFF141518),
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+final class _OverflowItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _OverflowItem(this.icon, this.label);
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 16, color: const Color(0xFFBAC4D4)),
+      const SizedBox(width: 10),
+      Text(
+        label,
+        style: const TextStyle(fontSize: 12.5, color: Color(0xFFE6ECF5)),
+      ),
+    ],
+  );
+}
+
+final class _MobileYamlDrawerHeader extends StatelessWidget {
+  final StudioViewModel viewModel;
+  final VoidCallback onClose;
+
+  const _MobileYamlDrawerHeader({
+    required this.viewModel,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('hsm_mobile_drawer_header'),
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: const BoxDecoration(
+        color: Color(0xFF141518),
+        border: Border(bottom: BorderSide(color: Color(0xFF2B2F37))),
+      ),
+      child: ListenableBuilder(
+        listenable: viewModel,
+        builder: (context, _) {
+          final errors = viewModel.errorCount;
+          final warnings = viewModel.warningCount;
+          final (pillLabel, pillColor) = _diagBadge(errors, warnings);
+
+          return Row(
+            children: [
+              const Icon(Icons.code, size: 16, color: Color(0xFF56D4C0)),
+              const SizedBox(width: 6),
+              const Flexible(
+                child: Text(
+                  'YAML Source',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFF1F3F6),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: viewModel.toggleDiagnosticsDrawer,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pillColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: pillColor.withValues(alpha: 0.5),
+                      width: 0.9,
+                    ),
+                  ),
+                  child: Text(
+                    pillLabel,
+                    style: TextStyle(
+                      fontFamily: 'HsmMono',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: pillColor,
+                    ),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                key: const Key('hsm_mobile_drawer_close'),
+                onTap: onClose,
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF283442),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.close, size: 14, color: Color(0xFFF1F3F6)),
+                      SizedBox(width: 4),
+                      Text(
+                        'Done',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFF1F3F6),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  (String, Color) _diagBadge(int errors, int warnings) {
+    if (errors > 0) return ('$errors err', const Color(0xFFE06C75));
+    if (warnings > 0) return ('$warnings warn', const Color(0xFFE5C07B));
+    return ('Valid', const Color(0xFF73C991));
   }
 }
 
@@ -291,14 +784,19 @@ final class _StudioToolbar extends StatelessWidget {
 final class _PresetDropdown extends StatelessWidget {
   final StudioViewModel viewModel;
   final VoidCallback onFit;
+  final bool isExpanded;
 
-  const _PresetDropdown({required this.viewModel, required this.onFit});
+  const _PresetDropdown({
+    required this.viewModel,
+    required this.onFit,
+    this.isExpanded = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: const Color(0xFF1F2228),
         borderRadius: BorderRadius.circular(6),
@@ -307,12 +805,16 @@ final class _PresetDropdown extends StatelessWidget {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           key: const Key('hsm_preset_selector'),
+          isExpanded: isExpanded,
           value: viewModel.activePresetId,
           dropdownColor: const Color(0xFF23262C),
           style: const TextStyle(fontSize: 12, color: Color(0xFFD8DEE9)),
           items: [
             for (final preset in viewModel.presets)
-              DropdownMenuItem(value: preset.id, child: Text(preset.name)),
+              DropdownMenuItem(
+                value: preset.id,
+                child: Text(preset.name, overflow: TextOverflow.ellipsis),
+              ),
           ],
           onChanged: (value) {
             if (value != null) {
@@ -329,8 +831,13 @@ final class _PresetDropdown extends StatelessWidget {
 final class _DirectionToggle extends StatelessWidget {
   final StudioViewModel viewModel;
   final VoidCallback onFit;
+  final bool compact;
 
-  const _DirectionToggle({required this.viewModel, required this.onFit});
+  const _DirectionToggle({
+    required this.viewModel,
+    required this.onFit,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -378,7 +885,7 @@ final class _DirectionToggle extends StatelessWidget {
     onTap: onTap,
     borderRadius: BorderRadius.circular(5),
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: 5),
       decoration: BoxDecoration(
         color: active ? const Color(0xFF355D7A) : null,
         borderRadius: BorderRadius.circular(5),
@@ -473,10 +980,7 @@ final class _ToolbarButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 14),
-            const SizedBox(width: 4),
-          ],
+          if (icon != null) ...[Icon(icon, size: 14), const SizedBox(width: 4)],
           Text(label, style: const TextStyle(fontSize: 11.5)),
         ],
       ),

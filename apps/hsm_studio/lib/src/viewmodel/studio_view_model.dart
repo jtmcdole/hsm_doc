@@ -302,6 +302,15 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Triggers a fixed-zoom canvas auto-pan to the current [caretSourceKey]
+  /// (used when returning to the full-screen canvas after closing the mobile
+  /// YAML drawer).
+  void requestCaretAutoPan() {
+    if (_caretSourceKey == null) return;
+    _caretAutoPanSeq++;
+    notifyListeners();
+  }
+
   /// Jumps the editor to [sourceKey], placing the caret and triggering the
   /// highlight-fade animation.
   void jumpToSourceKey(String sourceKey) {

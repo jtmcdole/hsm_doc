@@ -8,3 +8,7 @@ workspace:
   - packages/hsm_diagram
   - packages/hsm_blueprint_export
   - apps/hsm_studio
+
+dependency_overrides:
+  hierarchical_state_machine:
+    path: ../hierarchical-state-machine.dart

@@ -77,7 +77,9 @@ final class BlueprintExporter {
       final PortCompositeBlueprint<S, E, Ent, Ext> comp => HsmDocument(
         machine: machineName,
         color: opts.stateColors[comp.id],
-        initial: comp.initial != null ? opts.formatState(comp.initial as S) : null,
+        initial: comp.initial != null
+            ? opts.formatState(comp.initial as S)
+            : null,
         initialAction: opts.formatCallback(comp.initialAction, 'init'),
         entry: opts.formatCallback(comp.entry, 'onEnter'),
         doActivity: opts.formatCallback(comp.doActivity, 'activity'),
@@ -107,7 +109,8 @@ final class BlueprintExporter {
     };
   }
 
-  Map<String, StateNode> _exportChildren<S, E, Ent extends Enum, Ext extends Enum>(
+  Map<String, StateNode>
+  _exportChildren<S, E, Ent extends Enum, Ext extends Enum>(
     List<PortBasicBlueprint<S, E, Ent, Ext>> children,
     BlueprintExportOptions<S, E> opts,
   ) => {
@@ -119,10 +122,14 @@ final class BlueprintExporter {
     PortBasicBlueprint<S, E, Ent, Ext> node,
     BlueprintExportOptions<S, E> opts,
   ) => switch (node) {
-    final PortCompositeBlueprint<S, E, Ent, Ext> comp =>
-      _exportCompositeNode(comp, opts),
-    final PortParallelBlueprint<S, E, Ent, Ext> par =>
-      _exportParallelNode(par, opts),
+    final PortCompositeBlueprint<S, E, Ent, Ext> comp => _exportCompositeNode(
+      comp,
+      opts,
+    ),
+    final PortParallelBlueprint<S, E, Ent, Ext> par => _exportParallelNode(
+      par,
+      opts,
+    ),
     final PortChoiceBlueprint<S, E, Ent, Ext> choice => StateNode(
       type: .choice,
       color: opts.stateColors[choice.id],
@@ -233,7 +240,8 @@ final class BlueprintExporter {
     return {
       for (final MapEntry(:key, :value) in on.entries)
         opts.formatEvent(key): [
-          for (final branch in value.transitions) _exportTransition(branch, opts),
+          for (final branch in value.transitions)
+            _exportTransition(branch, opts),
         ],
     };
   }
@@ -290,10 +298,14 @@ final class BlueprintExporter {
         AfterSpec(
           duration: formatDuration(timer.duration),
           transition: TransitionSpec(
-            to: timer.target != null ? opts.formatState(timer.target as S) : null,
+            to: timer.target != null
+                ? opts.formatState(timer.target as S)
+                : null,
             entry: timer.entry != null ? opts.formatPort(timer.entry!) : null,
             exit: timer.exit != null ? opts.formatPort(timer.exit!) : null,
-            owner: timer.owner != null ? opts.formatState(timer.owner as S) : null,
+            owner: timer.owner != null
+                ? opts.formatState(timer.owner as S)
+                : null,
             guard: opts.formatCallback(timer.guard, 'guard'),
             action: opts.formatCallback(timer.action, 'action'),
             kind: _mapKind(timer.kind),
@@ -415,8 +427,9 @@ extension PortMachineBlueprintExportX<S, E, Ent extends Enum, Ext extends Enum>
   HsmDocument toHsmDocument({BlueprintExportOptions<S, E>? options}) =>
       const BlueprintExporter().export(this, options: options);
 
-  /// Serializes this blueprint into idiomatic `.hsm.yaml` text.
-  String toHsmYaml({BlueprintExportOptions<S, E>? options}) =>
+  /// Serializes this blueprint into idiomatic `.hsm.yaml` text using custom
+  /// [options] (such as callback display names and state color overrides).
+  String exportHsmYaml({BlueprintExportOptions<S, E>? options}) =>
       writeHsmYaml(toHsmDocument(options: options));
 
   /// Lays out this blueprint into a [PositionedScene].
@@ -433,7 +446,7 @@ extension PortMachineBlueprintExportX<S, E, Ent extends Enum, Ext extends Enum>
     BlueprintExportOptions<S, E>? options,
     bool showGrid = true,
     Set<String> collapsedIds = const {},
-  }) => SvgEncoder(showGrid: showGrid).encode(
-    toHsmScene(options: options, collapsedIds: collapsedIds),
-  );
+  }) => SvgEncoder(
+    showGrid: showGrid,
+  ).encode(toHsmScene(options: options, collapsedIds: collapsedIds));
 }

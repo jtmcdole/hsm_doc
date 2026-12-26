@@ -175,96 +175,142 @@ final class SpotlightState {
 /// Hit-tests [scene] at scene-space [point] with strict priority:
 /// 1. Pills & Ports (`EntrySubRow`, `BorderPortPill`, `HandlerRow`,
 ///    `LifecycleRow`, border/history `SocketPort`).
-/// 2. Wire curves within `8.0 / zoomScale` scene pixels.
+/// 2. Wire curves within `8.0 / zoomScale` scene pixels (or `18.0 / zoomScale`
+///    when [isTouch] is `true`).
 /// 3. Innermost state card or orthogonal region band.
 CanvasHit? hitTestScene(
   PositionedScene scene,
   Vec2 point, {
   double zoomScale = 1.0,
+  bool isTouch = false,
 }) {
-  final pillHit = _hitTestPillsAndPorts(scene, point);
+  final safeZoom = zoomScale.clamp(0.15, 4.0);
+  final pillPad = isTouch ? (10.0 / safeZoom).clamp(2.0, 24.0) : 2.0;
+  final pillHit = _hitTestPillsAndPorts(scene, point, pad: pillPad);
   if (pillHit != null) return pillHit;
 
-  final safeZoom = zoomScale.clamp(0.15, 4.0);
-  final wireTolerance = 8.0 / safeZoom;
+  final wireTolerance = (isTouch ? 18.0 : 8.0) / safeZoom;
   final wire = hitTestWire(scene, point, tolerance: wireTolerance);
   if (wire != null && wire.sourceKey != null) {
-    return CanvasHit(
-      kind: .wire,
-      sourceKey: wire.sourceKey!,
-      wireId: wire.id,
-    );
+    return CanvasHit(kind: .wire, sourceKey: wire.sourceKey!, wireId: wire.id);
   }
 
   return _hitTestInnermostCardOrRegion(scene, point);
 }
 
-CanvasHit? _hitTestPillsAndPorts(PositionedScene scene, Vec2 point) {
+/// Formats a concise human-readable label for [sourceKey] (used in mobile
+/// canvas selection chips and status summaries).
+String describeSourceKey(PositionedScene scene, String sourceKey) {
+  final hashIdx = sourceKey.indexOf('#');
+  final statePart = hashIdx < 0 ? sourceKey : sourceKey.substring(0, hashIdx);
+  final stateName = _shortStateName(statePart);
+  if (hashIdx < 0) return 'State · $stateName';
+
+  final detail = sourceKey.substring(hashIdx + 1);
+  if (detail.startsWith('on:')) {
+    final ev = detail.substring(3).split('#').first;
+    return '$ev · $stateName';
+  }
+  if (detail.startsWith('after:')) {
+    final dur = detail.substring(6).split('#').first;
+    return 'after $dur · $stateName';
+  }
+  if (detail.startsWith('entryPoint:')) {
+    final port = detail.substring(11).split('#').first;
+    return 'entry $port · $stateName';
+  }
+  if (detail.startsWith('exitPoint:')) {
+    final port = detail.substring(10).split('#').first;
+    return 'exit $port · $stateName';
+  }
+  if (detail.startsWith('shallowHistory')) return '[H] · $stateName';
+  if (detail.startsWith('deepHistory')) return '[H*] · $stateName';
+  return '$detail · $stateName';
+}
+
+String _shortStateName(String stateKey) {
+  final stripped = stateKey.startsWith('state:')
+      ? stateKey.substring(6)
+      : stateKey;
+  final slash = stripped.lastIndexOf('/');
+  return slash < 0 ? stripped : stripped.substring(slash + 1);
+}
+
+CanvasHit? _hitTestPillsAndPorts(
+  PositionedScene scene,
+  Vec2 point, {
+  required double pad,
+}) {
   for (var i = scene.cards.length - 1; i >= 0; i--) {
-    final hit = _hitTestCardPills(scene.cards[i], point);
+    final hit = _hitTestCardPills(scene.cards[i], point, pad: pad);
     if (hit != null) return hit;
   }
   for (var i = scene.sockets.length - 1; i >= 0; i--) {
     final sock = scene.sockets[i];
-    if (sock.sourceKey != null && _socketHitContains(sock, point)) {
+    if (sock.sourceKey != null && _socketHitContains(sock, point, pad: pad)) {
       return CanvasHit(kind: .pillOrPort, sourceKey: sock.sourceKey!);
     }
   }
   return null;
 }
 
-CanvasHit? _hitTestCardPills(CardBox card, Vec2 point) {
-  final borderHit = _hitTestCardBorderPills(card, point);
+CanvasHit? _hitTestCardPills(CardBox card, Vec2 point, {required double pad}) {
+  final borderHit = _hitTestCardBorderPills(card, point, pad: pad);
   if (borderHit != null) return borderHit;
+  final rowPad = pad > 2.0 ? pad * 0.5 : 0.0;
   for (final row in card.handlerRows) {
-    if (row.sourceKey != null && row.rect.contains(point)) {
+    if (row.sourceKey != null && row.rect.inflate(rowPad).contains(point)) {
       return CanvasHit(kind: .pillOrPort, sourceKey: row.sourceKey!);
     }
   }
   for (final row in card.lifecycleRows) {
-    if (row.sourceKey != null && row.rect.contains(point)) {
+    if (row.sourceKey != null && row.rect.inflate(rowPad).contains(point)) {
       return CanvasHit(kind: .pillOrPort, sourceKey: row.sourceKey!);
     }
   }
   return null;
 }
 
-CanvasHit? _hitTestCardBorderPills(CardBox card, Vec2 point) {
+CanvasHit? _hitTestCardBorderPills(
+  CardBox card,
+  Vec2 point, {
+  required double pad,
+}) {
   for (final sub in card.entrySubRows) {
-    if (sub.sourceKey != null && sub.rect.inflate(2).contains(point)) {
+    if (sub.sourceKey != null && sub.rect.inflate(pad).contains(point)) {
       return CanvasHit(kind: .pillOrPort, sourceKey: sub.sourceKey!);
     }
   }
   for (final pill in card.borderPills) {
-    if (pill.sourceKey != null && pill.rect.inflate(2).contains(point)) {
+    if (pill.sourceKey != null && pill.rect.inflate(pad).contains(point)) {
       return CanvasHit(kind: .pillOrPort, sourceKey: pill.sourceKey!);
     }
   }
   return null;
 }
 
-bool _socketHitContains(SocketPort sock, Vec2 point) {
+bool _socketHitContains(SocketPort sock, Vec2 point, {required double pad}) {
   if (sock.shape == .barrierPillBar || sock.shape == .intakePillBar) {
     final bh = sock.barHeight ?? 20.0;
     final rect = Rect2D(
-      left: sock.center.x - 8,
-      top: sock.center.y - bh / 2 - 4,
-      width: 16,
-      height: bh + 8,
+      left: sock.center.x - 8 - pad,
+      top: sock.center.y - bh / 2 - 4 - pad,
+      width: 16 + pad * 2,
+      height: bh + 8 + pad * 2,
     );
     return rect.contains(point);
   }
   if (sock.shape == .historyShallow || sock.shape == .historyDeep) {
     final rect = Rect2D(
-      left: sock.center.x - 12,
-      top: sock.center.y - 10,
-      width: 24,
-      height: 20,
+      left: sock.center.x - 12 - pad,
+      top: sock.center.y - 10 - pad,
+      width: 24 + pad * 2,
+      height: 20 + pad * 2,
     );
     return rect.contains(point);
   }
   if (sock.shape == .diamond || sock.shape == .initialDot) {
-    return sock.center.distanceTo(point) <= 9.0;
+    return sock.center.distanceTo(point) <= 9.0 + pad;
   }
   return false;
 }
@@ -369,9 +415,8 @@ final class _BoundsAccumulator {
     _maxY = _maxY == null ? r.bottom : math.max(_maxY!, r.bottom);
   }
 
-  Rect2D? toRect() => _minX == null
-      ? null
-      : Rect2D.fromLTRB(_minX!, _minY!, _maxX!, _maxY!);
+  Rect2D? toRect() =>
+      _minX == null ? null : Rect2D.fromLTRB(_minX!, _minY!, _maxX!, _maxY!);
 }
 
 /// Finds the closest [WireNoodle] to [point] within [tolerance] logical pixels.

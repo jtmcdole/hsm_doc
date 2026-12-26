@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:hsm_diagram/hsm_diagram.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
 import 'hit_test.dart';
@@ -85,10 +85,9 @@ final class CanvasViewportController extends ChangeNotifier {
     final availH = math.max(80.0, _viewportSize.height - pad * 2);
     final sx = availW / math.max(1.0, scene.canvas.width);
     final sy = availH / math.max(1.0, scene.canvas.height);
-    final targetScale = math.min(1.0, math.min(sx, sy)).clamp(
-      kMinCanvasScale,
-      kMaxCanvasScale,
-    );
+    final targetScale = math
+        .min(1.0, math.min(sx, sy))
+        .clamp(kMinCanvasScale, kMaxCanvasScale);
     final dx = (_viewportSize.width - scene.canvas.width * targetScale) / 2;
     final dy = (_viewportSize.height - scene.canvas.height * targetScale) / 2;
     setTransform(scale: targetScale, translation: Offset(dx, dy));
@@ -100,7 +99,10 @@ final class CanvasViewportController extends ChangeNotifier {
   /// Computes the minimal fixed-zoom translation delta needed to bring
   /// scene-space [bounds] inside the `48px` viewport safe margin, or `null` if
   /// it is already fully visible.
-  Offset? computeAutoPanDelta(Rect2D bounds, {double margin = _kAutoPanMargin}) {
+  Offset? computeAutoPanDelta(
+    Rect2D bounds, {
+    double margin = _kAutoPanMargin,
+  }) {
     if (_viewportSize.width <= margin * 2 ||
         _viewportSize.height <= margin * 2) {
       return null;
@@ -140,9 +142,10 @@ final class CanvasViewportController extends ChangeNotifier {
   }
 }
 
-/// Interactive pan/zoom Blender canvas with cursor-centered zoom, fixed-zoom
-/// caret auto-pan, hover preview, single-click pin, and Ctrl/Meta+Click or
-/// Double-Click jump back into the YAML editor.
+/// Interactive pan/zoom Blender canvas with cursor-centered zoom, unified
+/// touch drag + focal-point pinch zoom, fixed-zoom caret auto-pan, hover
+/// preview, single-tap selection chip (on compact screens), and Ctrl/Meta+Click
+/// or Double-Click/Double-Tap jump back into the YAML editor.
 final class SceneCanvasView extends StatefulWidget {
   /// Studio ViewModel supplying scene, spotlight key, and jump actions.
   final StudioViewModel viewModel;
@@ -150,11 +153,20 @@ final class SceneCanvasView extends StatefulWidget {
   /// Viewport pan/zoom controller shared with the top toolbar zoom buttons.
   final CanvasViewportController viewportController;
 
+  /// Whether the studio is currently rendered in compact mobile mode.
+  final bool isCompact;
+
+  /// Optional callback invoked when a double-tap or mobile selection chip
+  /// requests opening the YAML editor drawer.
+  final VoidCallback? onOpenYamlDrawer;
+
   /// Creates a [SceneCanvasView].
   const SceneCanvasView({
     super.key,
     required this.viewModel,
     required this.viewportController,
+    this.isCompact = false,
+    this.onOpenYamlDrawer,
   });
 
   @override
@@ -170,12 +182,15 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
   Offset _panAnimEnd = Offset.zero;
   double _panAnimScale = 1.0;
 
-  double _gestureStartScale = 1.0;
-  Offset _gestureStartSceneFocal = Offset.zero;
+  int _activePointerCount = 0;
+  Offset _lastFocalPoint = Offset.zero;
+  double _lastRawScale = 1.0;
+  PointerDeviceKind _lastPointerKind = PointerDeviceKind.mouse;
   DateTime? _lastTapTime;
   Offset? _lastTapPos;
 
   int _handledAutoPanSeq = 0;
+  int _lastFittedSyncVersion = -1;
   bool _didInitialFit = false;
 
   @override
@@ -207,6 +222,16 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
   }
 
   void _onViewModelChanged() {
+    if (widget.viewModel.editorSyncVersion != _lastFittedSyncVersion &&
+        _didInitialFit &&
+        widget.viewModel.scene != null) {
+      _lastFittedSyncVersion = widget.viewModel.editorSyncVersion;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.viewportController.fitToScene(widget.viewModel.scene);
+        }
+      });
+    }
     final seq = widget.viewModel.caretAutoPanSeq;
     if (seq == _handledAutoPanSeq) return;
     _handledAutoPanSeq = seq;
@@ -249,8 +274,7 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
       widget.viewportController.zoomByFactor(1 / 1.18);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.digit0 ||
-        key == LogicalKeyboardKey.numpad0) {
+    if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
       widget.viewportController.resetTo100(widget.viewModel.scene);
       return KeyEventResult.handled;
     }
@@ -292,23 +316,46 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
 
   void _onScaleStart(ScaleStartDetails details) {
     _autoPanController.stop();
-    _gestureStartScale = widget.viewportController.scale;
-    _gestureStartSceneFocal = widget.viewportController.viewportToScene(
-      details.localFocalPoint,
-    );
+    _activePointerCount = details.pointerCount;
+    _lastFocalPoint = details.localFocalPoint;
+    _lastRawScale = 1.0;
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
-    final nextScale = (_gestureStartScale * details.scale).clamp(
+    // Re-anchor smoothly whenever a finger touches down or lifts so ending a
+    // 2-finger pinch never snaps the camera to the remaining single finger.
+    if (details.pointerCount != _activePointerCount) {
+      _activePointerCount = details.pointerCount;
+      _lastFocalPoint = details.localFocalPoint;
+      _lastRawScale = details.scale;
+      return;
+    }
+
+    final stepScale = _lastRawScale > 1e-4
+        ? details.scale / _lastRawScale
+        : 1.0;
+    final currentScale = widget.viewportController.scale;
+    final nextScale = (currentScale * stepScale).clamp(
       kMinCanvasScale,
       kMaxCanvasScale,
     );
-    final nextTranslation =
-        details.localFocalPoint - _gestureStartSceneFocal * nextScale;
+    final scenePoint = widget.viewportController.viewportToScene(
+      _lastFocalPoint,
+    );
+    final nextTranslation = details.localFocalPoint - scenePoint * nextScale;
+
+    _lastFocalPoint = details.localFocalPoint;
+    _lastRawScale = details.scale;
+
     widget.viewportController.setTransform(
       scale: nextScale,
       translation: nextTranslation,
     );
+  }
+
+  void _onScaleEnd(ScaleEndDetails details) {
+    _activePointerCount = 0;
+    _lastRawScale = 1.0;
   }
 
   void _handleHover(PositionedScene scene, Offset viewportPos) {
@@ -323,12 +370,15 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
 
   void _handleSingleTap(PositionedScene scene, Offset viewportPos) {
     _focusNode.requestFocus();
+    final isTouch =
+        _lastPointerKind == PointerDeviceKind.touch || widget.isCompact;
+    final doubleTapSlop = isTouch ? 32.0 : 14.0;
     final now = DateTime.now();
     final isDoubleClick =
         _lastTapTime != null &&
         _lastTapPos != null &&
-        now.difference(_lastTapTime!).inMilliseconds <= 320 &&
-        (viewportPos - _lastTapPos!).distance <= 14.0;
+        now.difference(_lastTapTime!).inMilliseconds <= 360 &&
+        (viewportPos - _lastTapPos!).distance <= doubleTapSlop;
     _lastTapTime = isDoubleClick ? null : now;
     _lastTapPos = isDoubleClick ? null : viewportPos;
 
@@ -337,10 +387,12 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
       scene,
       Vec2(scenePt.dx, scenePt.dy),
       zoomScale: widget.viewportController.scale,
+      isTouch: isTouch,
     );
     final kb = HardwareKeyboard.instance;
     if ((isDoubleClick || kb.isControlPressed || kb.isMetaPressed) &&
         hit != null) {
+      widget.onOpenYamlDrawer?.call();
       widget.viewModel.jumpToSourceKey(hit.sourceKey);
       return;
     }
@@ -375,6 +427,7 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
       return;
     }
     _didInitialFit = true;
+    _lastFittedSyncVersion = widget.viewModel.editorSyncVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         widget.viewportController.fitToScene(widget.viewModel.scene);
@@ -399,10 +452,13 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
       ..translateByDouble(trans.dx, trans.dy, 0.0, 1.0)
       ..scaleByDouble(scale, scale, 1.0, 1.0);
 
+    final pinnedKey = widget.viewModel.pinnedSourceKey;
+
     return Stack(
       children: [
         Positioned.fill(
           child: Listener(
+            onPointerDown: (ev) => _lastPointerKind = ev.kind,
             onPointerSignal: _onPointerSignal,
             child: MouseRegion(
               cursor: widget.viewModel.hoveredSourceKey != null
@@ -416,6 +472,7 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
                 onTapUp: (d) => _handleSingleTap(scene, d.localPosition),
                 onScaleStart: _onScaleStart,
                 onScaleUpdate: _onScaleUpdate,
+                onScaleEnd: _onScaleEnd,
                 child: ClipRect(
                   child: OverflowBox(
                     alignment: Alignment.topLeft,
@@ -446,12 +503,127 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
           ),
         ),
         if (widget.viewModel.showingStaleScene)
-          const Positioned(
-            top: 12,
+          const Positioned(top: 12, right: 12, child: _StaleSceneBadge()),
+        if (widget.isCompact && pinnedKey != null)
+          Positioned(
+            left: 12,
             right: 12,
-            child: _StaleSceneBadge(),
+            bottom: 14,
+            child: Center(
+              child: _MobileSelectionChip(
+                label: describeSourceKey(scene, pinnedKey),
+                onEditYaml: () {
+                  widget.onOpenYamlDrawer?.call();
+                  widget.viewModel.jumpToSourceKey(pinnedKey);
+                },
+                onClear: () => widget.viewModel.pinSelection(null),
+              ),
+            ),
           ),
       ],
+    );
+  }
+}
+
+final class _MobileSelectionChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onEditYaml;
+  final VoidCallback onClear;
+
+  const _MobileSelectionChip({
+    required this.label,
+    required this.onEditYaml,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        key: const Key('hsm_mobile_selection_chip'),
+        constraints: const BoxConstraints(maxWidth: 380),
+        padding: const EdgeInsets.only(left: 12, right: 6, top: 6, bottom: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xF020242C),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0xFF445266)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x99000000),
+              blurRadius: 14,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: Color(0xFF56D4C0),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'HsmMono',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFF0F4FA),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            InkWell(
+              key: const Key('hsm_mobile_edit_yaml_button'),
+              onTap: onEditYaml,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2E5A78),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Edit YAML',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFF4F7FA),
+                      ),
+                    ),
+                    SizedBox(width: 3),
+                    Icon(Icons.north_east, size: 13, color: Color(0xFFF4F7FA)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            InkWell(
+              key: const Key('hsm_mobile_clear_selection'),
+              onTap: onClear,
+              borderRadius: BorderRadius.circular(14),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(Icons.close, size: 16, color: Color(0xFF939DAC)),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

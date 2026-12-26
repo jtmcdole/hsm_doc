@@ -186,9 +186,13 @@ void main() {
       );
 
       // Round-trip through YAML writer and strict checked_yaml parser.
-      final yaml = blueprint.toHsmYaml(options: options);
+      final yaml = blueprint.exportHsmYaml(options: options);
       final parsed = parseHsmYaml(yaml);
       expect(const HsmValidator().validate(parsed), isEmpty);
+
+      // Direct built-in HSM 4.0 toHsmYaml() also parses and validates cleanly.
+      final directYaml = blueprint.toHsmYaml();
+      expect(const HsmValidator().validate(parseHsmYaml(directYaml)), isEmpty);
 
       final svg = blueprint.toHsmSvg(options: options);
       expect(svg, startsWith('<svg'));
@@ -198,111 +202,110 @@ void main() {
   });
 
   group('Pseudostates, timers, history, and duration formatting', () {
-    test('exports choice, junction, fork, join, finish, terminate, after, and history', () {
-      final bp = MachineBlueprint<String, String>(
-        name: 'FullFeatures',
-        root: .composite(
-          id: 'root',
-          initial: 'start',
-          children: [
-            .composite(
-              id: 'start',
-              defer: const {'later'},
-              doActivity: (_) async {},
-              after: [
-                .to(
-                  duration: const Duration(seconds: 30),
-                  target: 'decide',
-                  kind: .external,
-                ),
-              ],
-              on: {
-                'go': .to(target: 'gate'),
-                'ping': .to(action: (_, _) {}),
-              },
-            ),
-            .junction(
-              id: 'gate',
-              transitions: [
-                .to(target: 'split', guard: (_, _) => true),
-              ],
-              defaultTransition: .to(target: 'endState'),
-            ),
-            .choice(
-              id: 'decide',
-              transitions: [
-                .to(target: 'group', history: .deep, guard: (_, _) => false),
-              ],
-              defaultTransition: .to(target: 'stopAll'),
-            ),
-            .fork(
-              id: 'split',
-              transitions: [
-                .to(target: 'a1'),
-                .to(target: 'b1'),
-              ],
-            ),
-            .parallel(
-              id: 'par',
-              children: [
-                .composite(
-                  id: 'regA',
-                  initial: 'a1',
-                  children: [
-                    .composite(
-                      id: 'a1',
-                      completion: [.to(target: 'merge')],
-                    ),
-                  ],
-                ),
-                .composite(
-                  id: 'regB',
-                  initial: 'b1',
-                  children: [
-                    .composite(
-                      id: 'b1',
-                      completion: [.to(target: 'merge')],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            .join(
-              id: 'merge',
-              transitions: [.to(target: 'group', guard: () => true)],
-              defaultTransition: .to(target: 'endState'),
-            ),
-            .composite(
-              id: 'group',
-              initial: 'g1',
-              shallowHistoryDefault: .to(target: 'g1'),
-              deepHistoryDefault: .to(target: 'g1', action: () {}),
-              entryPoints: {
-                _EntryPort.warm: .defaultEntry(),
-              },
-              children: [.composite(id: 'g1')],
-            ),
-            .finish(id: 'endState'),
-            .terminate(id: 'stopAll'),
-          ],
-        ),
-      );
+    test(
+      'exports choice, junction, fork, join, finish, terminate, after, and history',
+      () {
+        final bp = MachineBlueprint<String, String>(
+          name: 'FullFeatures',
+          root: .composite(
+            id: 'root',
+            initial: 'start',
+            children: [
+              .composite(
+                id: 'start',
+                defer: const {'later'},
+                doActivity: (_) async {},
+                after: [
+                  .to(
+                    duration: const Duration(seconds: 30),
+                    target: 'decide',
+                    kind: .external,
+                  ),
+                ],
+                on: {
+                  'go': .to(target: 'gate'),
+                  'ping': .to(action: (_, _) {}),
+                },
+              ),
+              .junction(
+                id: 'gate',
+                transitions: [.to(target: 'split', guard: (_, _) => true)],
+                defaultTransition: .to(target: 'endState'),
+              ),
+              .choice(
+                id: 'decide',
+                transitions: [
+                  .to(target: 'group', history: .deep, guard: (_, _) => false),
+                ],
+                defaultTransition: .to(target: 'stopAll'),
+              ),
+              .fork(
+                id: 'split',
+                transitions: [
+                  .to(target: 'a1'),
+                  .to(target: 'b1'),
+                ],
+              ),
+              .parallel(
+                id: 'par',
+                children: [
+                  .composite(
+                    id: 'regA',
+                    initial: 'a1',
+                    children: [
+                      .composite(
+                        id: 'a1',
+                        completion: [.to(target: 'merge')],
+                      ),
+                    ],
+                  ),
+                  .composite(
+                    id: 'regB',
+                    initial: 'b1',
+                    children: [
+                      .composite(
+                        id: 'b1',
+                        completion: [.to(target: 'merge')],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              .join(
+                id: 'merge',
+                transitions: [.to(target: 'group', guard: () => true)],
+                defaultTransition: .to(target: 'endState'),
+              ),
+              .composite(
+                id: 'group',
+                initial: 'g1',
+                shallowHistoryDefault: .to(target: 'g1'),
+                deepHistoryDefault: .to(target: 'g1', action: () {}),
+                entryPoints: {_EntryPort.warm: .defaultEntry()},
+                children: [.composite(id: 'g1')],
+              ),
+              .finish(id: 'endState'),
+              .terminate(id: 'stopAll'),
+            ],
+          ),
+        );
 
-      final yaml = bp.toHsmYaml();
-      final reparsed = parseHsmYaml(yaml);
-      expect(const HsmValidator().validate(reparsed), isEmpty);
-      expect(reparsed.states['gate']!.effectiveType, NodeKind.junction);
-      expect(reparsed.states['decide']!.effectiveType, NodeKind.choice);
-      expect(reparsed.states['split']!.effectiveType, NodeKind.fork);
-      expect(reparsed.states['merge']!.effectiveType, NodeKind.join);
-      expect(reparsed.states['endState']!.effectiveType, NodeKind.finish);
-      expect(reparsed.states['stopAll']!.effectiveType, NodeKind.terminate);
-      expect(
-        reparsed.states['group']!.entryPoints['warm']!.isDefaultEntry,
-        isTrue,
-      );
-      expect(reparsed.states['start']!.after.single.duration, '30s');
-    });
+        final yaml = bp.toHsmYaml();
+        final reparsed = parseHsmYaml(yaml);
+        expect(const HsmValidator().validate(reparsed), isEmpty);
+        expect(reparsed.states['gate']!.effectiveType, NodeKind.junction);
+        expect(reparsed.states['decide']!.effectiveType, NodeKind.choice);
+        expect(reparsed.states['split']!.effectiveType, NodeKind.fork);
+        expect(reparsed.states['merge']!.effectiveType, NodeKind.join);
+        expect(reparsed.states['endState']!.effectiveType, NodeKind.finish);
+        expect(reparsed.states['stopAll']!.effectiveType, NodeKind.terminate);
+        expect(
+          reparsed.states['group']!.entryPoints['warm']!.isDefaultEntry,
+          isTrue,
+        );
+        expect(reparsed.states['start']!.after.single.duration, '30s');
+      },
+    );
 
     test('formats durations concisely across units', () {
       expect(formatDuration(Duration.zero), '0ms');
