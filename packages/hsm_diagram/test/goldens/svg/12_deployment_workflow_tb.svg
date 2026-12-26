@@ -1,0 +1,432 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1920" width="1120" height="1920">
+  <defs>
+    <filter id="card-shadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.38"/>
+    </filter>
+    <pattern id="grid-minor" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#22252a" stroke-width="1"/>
+    </pattern>
+    <pattern id="grid-major" width="80" height="80" patternUnits="userSpaceOnUse">
+      <rect width="80" height="80" fill="url(#grid-minor)"/>
+      <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#2a2e35" stroke-width="1"/>
+    </pattern>
+    <clipPath id="card-clip-0">
+      <rect x="496" y="160" width="160" height="120" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-1">
+      <rect x="176" y="360" width="800" height="448" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-2">
+      <rect x="688" y="544" width="160" height="72" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-3">
+      <rect x="464" y="544" width="160" height="72" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-4">
+      <rect x="576" y="680" width="160" height="96" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-5">
+      <rect x="336" y="856" width="480" height="752" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-6">
+      <rect x="496" y="1000" width="160" height="56" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-7">
+      <rect x="496" y="1088" width="160" height="96" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-8">
+      <rect x="496" y="1272" width="160" height="56" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-9">
+      <rect x="496" y="1360" width="160" height="72" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-10">
+      <rect x="496" y="1520" width="160" height="56" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-11">
+      <rect x="384" y="1720" width="160" height="72" rx="8" ry="8"/>
+    </clipPath>
+    <clipPath id="card-clip-12">
+      <rect x="608" y="1720" width="160" height="72" rx="8" ry="8"/>
+    </clipPath>
+  </defs>
+  <rect width="1120" height="1920" fill="#1b1d20"/>
+  <rect width="1120" height="1920" fill="url(#grid-major)"/>
+  <g class="machine-title" transform="translate(24, 16)">
+    <rect x="0" y="0" width="189.46" height="28" rx="6" fill="#25282e" stroke="#444a54" stroke-width="1"/>
+    <circle cx="14" cy="14" r="4" fill="#56d4c0"/>
+    <text x="25" y="14" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600" fill="#e6e8ec" dominant-baseline="central">DeploymentWorkflow</text>
+  </g>
+  <g class="cards">
+    <g class="card" data-state-id="idle">
+      <rect x="496" y="160" width="160" height="120" rx="8" ry="8" fill="#2a2d32" filter="url(#card-shadow)"/>
+      <g clip-path="url(#card-clip-0)">
+        <rect x="496" y="160" width="160" height="120" fill="#2a2d32"/>
+      <rect x="496" y="160" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="192" x2="656" y2="192" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="176" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">idle</text>
+      <rect x="496" y="192" width="160" height="84" fill="#24272c"/>
+      <line x1="496" y1="192" x2="656" y2="192" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="570.02" y="200" width="76.98" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="640" y="210" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">warmStart</tspan></text>
+      <rect x="575.61" y="224" width="71.39" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="640" y="234" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">coldStart</tspan></text>
+      <rect x="567.06" y="248" width="79.94" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="640" y="258" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">runPipeline</tspan></text>
+      </g>
+      <rect x="496" y="160" width="160" height="120" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="session">
+      <rect x="176" y="360" width="800" height="448" rx="8" ry="8" fill="#2a2d32" filter="url(#card-shadow)"/>
+      <g clip-path="url(#card-clip-1)">
+        <rect x="176" y="360" width="800" height="448" fill="#2a2d32"/>
+      <rect x="176" y="360" width="800" height="32" fill="#355d7a"/>
+      <line x1="176" y1="392" x2="976" y2="392" stroke="#181a1e" stroke-width="1"/>
+      <text x="188" y="376" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">session</text>
+      <rect x="176" y="392" width="800" height="56" fill="#212327"/>
+      <line x1="176" y1="448" x2="976" y2="448" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <g class="hsm-icon" data-icon="entryPlay" transform="translate(187, 402.5) scale(0.92)">
+        <path d="M 3.2 2.3 L 9.6 6 L 3.2 9.7 Z" fill="#98c379"/>
+      </g>
+      <text x="202" y="408" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" fill="#cfd5df" dominant-baseline="central"><tspan fill="#9aa4b2">entry </tspan><tspan fill="#e6e8ec">/ enterSession</tspan></text>
+      <g class="hsm-icon" data-icon="exitCross" transform="translate(187, 422.5) scale(0.92)">
+        <path d="M 2.8 2.8 L 9.2 9.2 M 9.2 2.8 L 2.8 9.2" fill="none" stroke="#e06c75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text x="202" y="428" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" fill="#cfd5df" dominant-baseline="central"><tspan fill="#9aa4b2">exit </tspan><tspan fill="#e6e8ec">/ exitSession</tspan></text>
+      <path d="M 180 581 H 230 Q 234 581 234 577 V 576 Q 234 572 238 572 H 342.52 Q 346.52 572 346.52 576 V 608 Q 346.52 612 342.52 612 H 238 Q 234 612 234 608 V 607 Q 234 603 230 603 H 180 Q 176 603 176 599 V 585 Q 176 581 180 581 Z" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <line x1="234" y1="585" x2="234" y2="599" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="207" y="592" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#56d4c0" dominant-baseline="central">cold</text>
+      <rect x="176" y="726.5" width="143.3" height="22" rx="4" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="186.5" y="737.5" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#56d4c0" dominant-baseline="central">warm</text>
+      <line x1="219.44" y1="730.5" x2="219.44" y2="744.5" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="224.44" y="737.5" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="9.8" fill="#f6c177" dominant-baseline="central">/ warmResume</text>
+      <rect x="904.54" y="719" width="71.46" height="22" rx="4" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="938.27" y="730" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#56d4c0" dominant-baseline="central">success</text>
+      <rect x="916.96" y="751" width="59.04" height="22" rx="4" fill="#212327" stroke="#e06c75" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="944.48" y="762" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#e06c75" dominant-baseline="central">abort</text>
+      <text x="287.26" y="582" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.1" fill="#8ab4f8" dominant-baseline="central">[hasWarmCache]</text>
+      <text x="287.26" y="602" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.1" fill="#9aa4b2" dominant-baseline="central">[else]</text>
+      </g>
+      <rect x="176" y="360" width="800" height="448" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="cachedInit">
+      <g clip-path="url(#card-clip-2)">
+        <rect x="688" y="544" width="160" height="72" fill="#2f3339"/>
+      <rect x="688" y="544" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="688" y1="576" x2="848" y2="576" stroke="#181a1e" stroke-width="1"/>
+      <text x="700" y="560" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">cachedInit</text>
+      <rect x="688" y="576" width="160" height="36" fill="#24272c"/>
+      <line x1="688" y1="576" x2="848" y2="576" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="759.06" y="584" width="79.94" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="832" y="594" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">runPipeline</tspan></text>
+      </g>
+      <rect x="688" y="544" width="160" height="72" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="fullInit">
+      <g clip-path="url(#card-clip-3)">
+        <rect x="464" y="544" width="160" height="72" fill="#2f3339"/>
+      <rect x="464" y="544" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="464" y1="576" x2="624" y2="576" stroke="#181a1e" stroke-width="1"/>
+      <text x="476" y="560" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">fullInit</text>
+      <rect x="464" y="576" width="160" height="36" fill="#24272c"/>
+      <line x1="464" y1="576" x2="624" y2="576" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="538.02" y="584" width="76.98" height="20" rx="4" fill="#2c3038" stroke="#6ea8fe" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="608" y="594" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">warmStart</tspan></text>
+      </g>
+      <rect x="464" y="544" width="160" height="72" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="ready">
+      <g clip-path="url(#card-clip-4)">
+        <rect x="576" y="680" width="160" height="96" fill="#2f3339"/>
+      <rect x="576" y="680" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="576" y1="712" x2="736" y2="712" stroke="#181a1e" stroke-width="1"/>
+      <text x="588" y="696" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">ready</text>
+      <rect x="576" y="712" width="160" height="60" fill="#24272c"/>
+      <line x1="576" y1="712" x2="736" y2="712" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="645.06" y="720" width="79.94" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="718" y="730" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">runPipeline</tspan></text>
+      <rect x="678.13" y="744" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#e06c75" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="718" y="754" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">abort</tspan></text>
+      </g>
+      <rect x="576" y="680" width="160" height="96" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="pipeline">
+      <rect x="336" y="856" width="480" height="752" rx="8" ry="8" fill="#2a2d32" filter="url(#card-shadow)"/>
+      <g clip-path="url(#card-clip-5)">
+        <rect x="336" y="856" width="480" height="752" fill="#2a2d32"/>
+      <rect x="336" y="856" width="480" height="32" fill="#5e4175"/>
+      <line x1="336" y1="888" x2="816" y2="888" stroke="#181a1e" stroke-width="1"/>
+      <g class="hsm-icon" data-icon="parallel" transform="translate(348, 866)">
+        <path d="M 4 1.8 L 4 10.2 M 8 1.8 L 8 10.2" fill="none" stroke="#e6e8ec" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text x="365" y="872" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">pipeline</text>
+      <rect x="336" y="888" width="480" height="56" fill="#212327"/>
+      <line x1="336" y1="944" x2="816" y2="944" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <g class="hsm-icon" data-icon="entryPlay" transform="translate(347, 898.5) scale(0.92)">
+        <path d="M 3.2 2.3 L 9.6 6 L 3.2 9.7 Z" fill="#98c379"/>
+      </g>
+      <text x="362" y="904" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" fill="#cfd5df" dominant-baseline="central"><tspan fill="#9aa4b2">entry </tspan><tspan fill="#e6e8ec">/ enterPipeline</tspan></text>
+      <g class="hsm-icon" data-icon="exitCross" transform="translate(347, 918.5) scale(0.92)">
+        <path d="M 2.8 2.8 L 9.2 9.2 M 9.2 2.8 L 2.8 9.2" fill="none" stroke="#e06c75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text x="362" y="924" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" fill="#cfd5df" dominant-baseline="central"><tspan fill="#9aa4b2">exit </tspan><tspan fill="#e6e8ec">/ exitPipeline</tspan></text>
+      <text x="464" y="956" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10" fill="#9aa4b2" dominant-baseline="central">buildRegion</text>
+      <text x="464" y="1228" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10" fill="#9aa4b2" dominant-baseline="central">testRegion</text>
+      <text x="464" y="1476" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10" fill="#9aa4b2" dominant-baseline="central">telemetryRegion</text>
+      <line x1="338" y1="1216" x2="814" y2="1216" stroke="#535a66" stroke-width="1.25" stroke-dasharray="6 4"/>
+      <line x1="338" y1="1464" x2="814" y2="1464" stroke="#535a66" stroke-width="1.25" stroke-dasharray="6 4"/>
+      <rect x="336" y="1261" width="58" height="22" rx="4" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="367" y="1272" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#56d4c0" dominant-baseline="central">fast</text>
+      <rect x="746.04" y="1263" width="65.46" height="22" rx="4" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="778.77" y="1274" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#56d4c0" dominant-baseline="central">success</text>
+      <rect x="756.96" y="1096" width="59.04" height="22" rx="4" fill="#212327" stroke="#e06c75" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="784.48" y="1107" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" font-weight="600" fill="#e06c75" dominant-baseline="central">abort</text>
+      </g>
+      <rect x="336" y="856" width="480" height="752" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="compileDefault">
+      <g clip-path="url(#card-clip-6)">
+        <rect x="496" y="1000" width="160" height="56" fill="#343940"/>
+      <rect x="496" y="1000" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="1032" x2="656" y2="1032" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="1016" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">compileDefault</text>
+      </g>
+      <rect x="496" y="1000" width="160" height="56" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="compileFast">
+      <g clip-path="url(#card-clip-7)">
+        <rect x="496" y="1088" width="160" height="96" fill="#343940"/>
+      <rect x="496" y="1088" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="1120" x2="656" y2="1120" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="1104" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">compileFast</text>
+      <rect x="496" y="1120" width="160" height="60" fill="#24272c"/>
+      <line x1="496" y1="1120" x2="656" y2="1120" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="575.91" y="1128" width="69.09" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="638" y="1138" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">buildDone</tspan></text>
+      <rect x="598.13" y="1152" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#e06c75" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="638" y="1162" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">abort</tspan></text>
+      </g>
+      <rect x="496" y="1088" width="160" height="96" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="testDefault">
+      <g clip-path="url(#card-clip-8)">
+        <rect x="496" y="1272" width="160" height="56" fill="#343940"/>
+      <rect x="496" y="1272" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="1304" x2="656" y2="1304" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="1288" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">testDefault</text>
+      </g>
+      <rect x="496" y="1272" width="160" height="56" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="testFast">
+      <g clip-path="url(#card-clip-9)">
+        <rect x="496" y="1360" width="160" height="72" fill="#343940"/>
+      <rect x="496" y="1360" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="1392" x2="656" y2="1392" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="1376" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">testFast</text>
+      <rect x="496" y="1392" width="160" height="36" fill="#24272c"/>
+      <line x1="496" y1="1392" x2="656" y2="1392" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="571.31" y="1400" width="73.69" height="20" rx="4" fill="#2c3038" stroke="#56d4c0" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="638" y="1410" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">testsDone</tspan></text>
+      </g>
+      <rect x="496" y="1360" width="160" height="72" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="telemetryActive">
+      <g clip-path="url(#card-clip-10)">
+        <rect x="496" y="1520" width="160" height="56" fill="#343940"/>
+      <rect x="496" y="1520" width="160" height="32" fill="#3f4b5b"/>
+      <line x1="496" y1="1552" x2="656" y2="1552" stroke="#181a1e" stroke-width="1"/>
+      <text x="508" y="1536" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">telemetryActive</text>
+      </g>
+      <rect x="496" y="1520" width="160" height="56" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="deployed">
+      <rect x="384" y="1720" width="160" height="72" rx="8" ry="8" fill="#2a2d32" filter="url(#card-shadow)"/>
+      <g clip-path="url(#card-clip-11)">
+        <rect x="384" y="1720" width="160" height="72" fill="#2a2d32"/>
+      <rect x="384" y="1720" width="160" height="32" fill="#3d6b47"/>
+      <line x1="384" y1="1752" x2="544" y2="1752" stroke="#181a1e" stroke-width="1"/>
+      <text x="396" y="1736" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">deployed</text>
+      <rect x="384" y="1752" width="160" height="36" fill="#24272c"/>
+      <line x1="384" y1="1752" x2="544" y2="1752" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="488.13" y="1760" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#8e9aaf" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="528" y="1770" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">reset</tspan></text>
+      </g>
+      <rect x="384" y="1720" width="160" height="72" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+    <g class="card" data-state-id="error">
+      <rect x="608" y="1720" width="160" height="72" rx="8" ry="8" fill="#2a2d32" filter="url(#card-shadow)"/>
+      <g clip-path="url(#card-clip-12)">
+        <rect x="608" y="1720" width="160" height="72" fill="#2a2d32"/>
+      <rect x="608" y="1720" width="160" height="32" fill="#7d3438"/>
+      <line x1="608" y1="1752" x2="768" y2="1752" stroke="#181a1e" stroke-width="1"/>
+      <text x="620" y="1736" font-family="Inter, 'DejaVu Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="#e6e8ec" dominant-baseline="central">error</text>
+      <rect x="608" y="1752" width="160" height="36" fill="#24272c"/>
+      <line x1="608" y1="1752" x2="768" y2="1752" stroke="#444a54" stroke-opacity="0.55" stroke-width="1"/>
+      <rect x="712.13" y="1760" width="46.87" height="20" rx="4" fill="#2c3038" stroke="#8e9aaf" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="752" y="1770" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.8" fill="#e6e8ec" dominant-baseline="central"><tspan fill="#e6e8ec">reset</tspan></text>
+      </g>
+      <rect x="608" y="1720" width="160" height="72" rx="8" ry="8" fill="none" stroke="#444a54" stroke-width="1.25"/>
+    </g>
+  </g>
+  <g class="wires">
+    <g class="hsm-wire" data-wire-id="w4" data-chain="chain_4">
+      <path d="M 444 556 C 454.4 556, 453.6 560, 464 560" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 444 556 C 454.4 556, 453.6 560, 464 560" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w5" data-chain="chain_1">
+      <path d="M 319.3 737.5 C 432.25 737.5, 463.05 747, 576 747" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 319.3 737.5 C 432.25 737.5, 463.05 747, 576 747" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w6" data-chain="chain_2">
+      <path d="M 346.52 582 C 349.99 582, 353.46 582, 356.92 582 C 362.22 582, 366.52 577.7, 366.52 572.4 C 366.52 556.93, 366.52 541.47, 366.52 526 C 366.52 514.95, 375.48 506, 386.52 506 C 473.02 506, 559.51 506, 646 506 C 657.05 506, 666 514.95, 666 526 C 666 544.48, 666 562.96, 666 581.44 C 666 587.27, 670.73 592, 676.56 592 C 680.37 592, 684.19 592, 688 592" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 346.52 582 C 349.99 582, 353.46 582, 356.92 582 C 362.22 582, 366.52 577.7, 366.52 572.4 C 366.52 556.93, 366.52 541.47, 366.52 526 C 366.52 514.95, 375.48 506, 386.52 506 C 473.02 506, 559.51 506, 646 506 C 657.05 506, 666 514.95, 666 526 C 666 544.48, 666 562.96, 666 581.44 C 666 587.27, 670.73 592, 676.56 592 C 680.37 592, 684.19 592, 688 592" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w7" data-chain="chain_2">
+      <path d="M 346.52 602 C 398.21 602, 412.31 592, 464 592" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 346.52 602 C 398.21 602, 412.31 592, 464 592" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w10" data-chain="chain_10">
+      <path d="M 848 594 C 851.47 594, 854.93 594, 858.4 594 C 863.7 594, 868 598.3, 868 603.6 C 868 609.73, 868 615.87, 868 622 C 868 633.05, 859.05 642, 848 642 C 752.67 642, 657.33 642, 562 642 C 550.95 642, 542 650.95, 542 662 C 542 681.73, 542 701.45, 542 721.18 C 542 730.19, 549.31 737.5, 558.32 737.5 C 564.21 737.5, 570.11 737.5, 576 737.5" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 848 594 C 851.47 594, 854.93 594, 858.4 594 C 863.7 594, 868 598.3, 868 603.6 C 868 609.73, 868 615.87, 868 622 C 868 633.05, 859.05 642, 848 642 C 752.67 642, 657.33 642, 562 642 C 550.95 642, 542 650.95, 542 662 C 542 681.73, 542 701.45, 542 721.18 C 542 730.19, 549.31 737.5, 558.32 737.5 C 564.21 737.5, 570.11 737.5, 576 737.5" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w11" data-chain="chain_11">
+      <path d="M 624 594 C 627.47 594, 630.93 594, 634.4 594 C 639.7 594, 644 598.3, 644 603.6 C 644 613.73, 644 623.87, 644 634 C 644 645.05, 635.05 654, 624 654 C 607.33 654, 590.67 654, 574 654 C 562.95 654, 554 662.95, 554 674 C 554 688.48, 554 702.96, 554 717.44 C 554 723.27, 558.73 728, 564.56 728 C 568.37 728, 572.19 728, 576 728" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 624 594 C 627.47 594, 630.93 594, 634.4 594 C 639.7 594, 644 598.3, 644 603.6 C 644 613.73, 644 623.87, 644 634 C 644 645.05, 635.05 654, 624 654 C 607.33 654, 590.67 654, 574 654 C 562.95 654, 554 662.95, 554 674 C 554 688.48, 554 702.96, 554 717.44 C 554 723.27, 558.73 728, 564.56 728 C 568.37 728, 572.19 728, 576 728" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w12" data-chain="chain_3">
+      <path d="M 734 730 C 809.04 730, 829.5 730, 904.54 730" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 734 730 C 809.04 730, 829.5 730, 904.54 730" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w13" data-chain="chain_9">
+      <path d="M 734 754 C 814.5 754, 836.46 762, 916.96 762" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 734 754 C 814.5 754, 836.46 762, 916.96 762" fill="none" stroke="#e06c75" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w18" data-chain="chain_18">
+      <path d="M 476 1012 C 486.4 1012, 485.6 1016, 496 1016" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 476 1012 C 486.4 1012, 485.6 1016, 496 1016" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w21" data-chain="chain_21">
+      <path d="M 476 1284 C 486.4 1284, 485.6 1288, 496 1288" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 476 1284 C 486.4 1284, 485.6 1288, 496 1288" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w23" data-chain="chain_23">
+      <path d="M 476 1532 C 486.4 1532, 485.6 1536, 496 1536" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 476 1532 C 486.4 1532, 485.6 1536, 496 1536" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w14" data-chain="chain_3">
+      <path d="M 394 1272 C 436.84 1272, 453.16 1136, 496 1136" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 394 1272 C 436.84 1272, 453.16 1136, 496 1136" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w15" data-chain="chain_3">
+      <path d="M 394 1272 C 436.84 1272, 453.16 1408, 496 1408" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 394 1272 C 436.84 1272, 453.16 1408, 496 1408" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w19" data-chain="chain_16">
+      <path d="M 654 1138 C 720.78 1138, 746.22 1138, 813 1138" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 654 1138 C 720.78 1138, 746.22 1138, 813 1138" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w20" data-chain="chain_17">
+      <path d="M 654 1162 C 697.24 1162, 713.71 1107, 756.96 1107" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 654 1162 C 697.24 1162, 713.71 1107, 756.96 1107" fill="none" stroke="#e06c75" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w22" data-chain="chain_16">
+      <path d="M 654 1410 C 720.78 1410, 746.22 1410, 813 1410" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 654 1410 C 720.78 1410, 746.22 1410, 813 1410" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w0" data-chain="chain_0">
+      <path d="M 476 172 C 486.4 172, 485.6 176, 496 176" fill="none" stroke="#1b1d20" stroke-width="4.4" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 476 172 C 486.4 172, 485.6 176, 496 176" fill="none" stroke="#98c379" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w1" data-chain="chain_1">
+      <path d="M 656 210 C 664 210, 672 210, 680 210 C 691.05 210, 700 218.95, 700 230 C 700 257.33, 700 284.67, 700 312 C 700 323.05, 691.05 332, 680 332 C 511.33 332, 342.67 332, 174 332 C 162.95 332, 154 340.95, 154 352 C 154 476.98, 154 601.96, 154 726.94 C 154 732.77, 158.73 737.5, 164.56 737.5 C 168.37 737.5, 172.19 737.5, 176 737.5" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 656 210 C 664 210, 672 210, 680 210 C 691.05 210, 700 218.95, 700 230 C 700 257.33, 700 284.67, 700 312 C 700 323.05, 691.05 332, 680 332 C 511.33 332, 342.67 332, 174 332 C 162.95 332, 154 340.95, 154 352 C 154 476.98, 154 601.96, 154 726.94 C 154 732.77, 158.73 737.5, 164.56 737.5 C 168.37 737.5, 172.19 737.5, 176 737.5" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w2" data-chain="chain_2">
+      <path d="M 656 234 C 661.55 234, 667.09 234, 672.64 234 C 681.12 234, 688 240.88, 688 249.36 C 688 266.24, 688 283.12, 688 300 C 688 311.05, 679.05 320, 668 320 C 499.33 320, 330.67 320, 162 320 C 150.95 320, 142 328.95, 142 340 C 142 418.56, 142 497.12, 142 575.68 C 142 584.69, 149.31 592, 158.32 592 C 164.21 592, 170.11 592, 176 592" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 656 234 C 661.55 234, 667.09 234, 672.64 234 C 681.12 234, 688 240.88, 688 249.36 C 688 266.24, 688 283.12, 688 300 C 688 311.05, 679.05 320, 668 320 C 499.33 320, 330.67 320, 162 320 C 150.95 320, 142 328.95, 142 340 C 142 418.56, 142 497.12, 142 575.68 C 142 584.69, 149.31 592, 158.32 592 C 164.21 592, 170.11 592, 176 592" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w3" data-chain="chain_3">
+      <path d="M 656 258 C 659.47 258, 662.93 258, 666.4 258 C 671.7 258, 676 262.3, 676 267.6 C 676 274.4, 676 281.2, 676 288 C 676 299.05, 667.05 308, 656 308 C 490.67 308, 325.33 308, 160 308 C 148.95 308, 140 316.95, 140 328 C 140 636, 140 944, 140 1252 C 140 1263.05, 148.95 1272, 160 1272 C 218.67 1272, 277.33 1272, 336 1272" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 656 258 C 659.47 258, 662.93 258, 666.4 258 C 671.7 258, 676 262.3, 676 267.6 C 676 274.4, 676 281.2, 676 288 C 676 299.05, 667.05 308, 656 308 C 490.67 308, 325.33 308, 160 308 C 148.95 308, 140 316.95, 140 328 C 140 636, 140 944, 140 1252 C 140 1263.05, 148.95 1272, 160 1272 C 218.67 1272, 277.33 1272, 336 1272" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w8" data-chain="chain_3">
+      <path d="M 976 730 C 979.47 730, 982.93 730, 986.4 730 C 991.7 730, 996 734.3, 996 739.6 C 996 763.73, 996 787.87, 996 812 C 996 823.05, 987.05 832, 976 832 C 762 832, 548 832, 334 832 C 322.95 832, 314 840.95, 314 852 C 314 988.48, 314 1124.96, 314 1261.44 C 314 1267.27, 318.73 1272, 324.56 1272 C 328.37 1272, 332.19 1272, 336 1272" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 976 730 C 979.47 730, 982.93 730, 986.4 730 C 991.7 730, 996 734.3, 996 739.6 C 996 763.73, 996 787.87, 996 812 C 996 823.05, 987.05 832, 976 832 C 762 832, 548 832, 334 832 C 322.95 832, 314 840.95, 314 852 C 314 988.48, 314 1124.96, 314 1261.44 C 314 1267.27, 318.73 1272, 324.56 1272 C 328.37 1272, 332.19 1272, 336 1272" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w9" data-chain="chain_9">
+      <path d="M 976 762 C 980.16 762, 984.32 762, 988.48 762 C 994.84 762, 1000 767.16, 1000 773.52 C 1000 1071.01, 1000 1368.51, 1000 1666 C 1000 1677.05, 991.05 1686, 980 1686 C 935.94 1686, 891.89 1686, 847.83 1686 M 738.17 1686 C 694.11 1686, 650.06 1686, 606 1686 C 594.95 1686, 586 1694.95, 586 1706 C 586 1723.15, 586 1740.29, 586 1757.44 C 586 1763.27, 590.73 1768, 596.56 1768 C 600.37 1768, 604.19 1768, 608 1768" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 976 762 C 980.16 762, 984.32 762, 988.48 762 C 994.84 762, 1000 767.16, 1000 773.52 C 1000 1071.01, 1000 1368.51, 1000 1666 C 1000 1677.05, 991.05 1686, 980 1686 C 935.94 1686, 891.89 1686, 847.83 1686 M 738.17 1686 C 694.11 1686, 650.06 1686, 606 1686 C 594.95 1686, 586 1694.95, 586 1706 C 586 1723.15, 586 1740.29, 586 1757.44 C 586 1763.27, 590.73 1768, 596.56 1768 C 600.37 1768, 604.19 1768, 608 1768" fill="none" stroke="#e06c75" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w16" data-chain="chain_16">
+      <path d="M 816 1274 C 819.47 1274, 822.93 1274, 826.4 1274 C 831.7 1274, 836 1278.3, 836 1283.6 C 836 1396.4, 836 1509.2, 836 1622 C 836 1633.05, 827.05 1642, 816 1642 C 780.62 1642, 745.23 1642, 709.85 1642 M 488.15 1642 C 452.77 1642, 417.38 1642, 382 1642 C 370.95 1642, 362 1650.95, 362 1662 C 362 1693.81, 362 1725.63, 362 1757.44 C 362 1763.27, 366.73 1768, 372.56 1768 C 376.37 1768, 380.19 1768, 384 1768" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 816 1274 C 819.47 1274, 822.93 1274, 826.4 1274 C 831.7 1274, 836 1278.3, 836 1283.6 C 836 1396.4, 836 1509.2, 836 1622 C 836 1633.05, 827.05 1642, 816 1642 C 780.62 1642, 745.23 1642, 709.85 1642 M 488.15 1642 C 452.77 1642, 417.38 1642, 382 1642 C 370.95 1642, 362 1650.95, 362 1662 C 362 1693.81, 362 1725.63, 362 1757.44 C 362 1763.27, 366.73 1768, 372.56 1768 C 376.37 1768, 380.19 1768, 384 1768" fill="none" stroke="#56d4c0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w17" data-chain="chain_17">
+      <path d="M 816 1107 C 821.55 1107, 827.09 1107, 832.64 1107 C 841.12 1107, 848 1113.88, 848 1122.36 C 848 1296.24, 848 1470.12, 848 1644 C 848 1655.05, 839.05 1664, 828 1664 C 807.6 1664, 787.19 1664, 766.79 1664 M 655.21 1664 C 634.81 1664, 614.4 1664, 594 1664 C 582.95 1664, 574 1672.95, 574 1684 C 574 1709.89, 574 1735.79, 574 1761.68 C 574 1770.69, 581.31 1778, 590.32 1778 C 596.21 1778, 602.11 1778, 608 1778" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 816 1107 C 821.55 1107, 827.09 1107, 832.64 1107 C 841.12 1107, 848 1113.88, 848 1122.36 C 848 1296.24, 848 1470.12, 848 1644 C 848 1655.05, 839.05 1664, 828 1664 C 807.6 1664, 787.19 1664, 766.79 1664 M 655.21 1664 C 634.81 1664, 614.4 1664, 594 1664 C 582.95 1664, 574 1672.95, 574 1684 C 574 1709.89, 574 1735.79, 574 1761.68 C 574 1770.69, 581.31 1778, 590.32 1778 C 596.21 1778, 602.11 1778, 608 1778" fill="none" stroke="#e06c75" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w24" data-chain="chain_24">
+      <path d="M 544 1770 C 547.47 1770, 550.93 1770, 554.4 1770 C 559.7 1770, 564 1774.3, 564 1779.6 C 564 1785.07, 564 1790.53, 564 1796 C 564 1807.05, 555.05 1816, 544 1816 C 412 1816, 280 1816, 148 1816 C 136.95 1816, 128 1807.05, 128 1796 C 128 1276.67, 128 757.33, 128 238 C 128 226.95, 136.95 218, 148 218 C 264 218, 380 218, 496 218" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 544 1770 C 547.47 1770, 550.93 1770, 554.4 1770 C 559.7 1770, 564 1774.3, 564 1779.6 C 564 1785.07, 564 1790.53, 564 1796 C 564 1807.05, 555.05 1816, 544 1816 C 412 1816, 280 1816, 148 1816 C 136.95 1816, 128 1807.05, 128 1796 C 128 1276.67, 128 757.33, 128 238 C 128 226.95, 136.95 218, 148 218 C 264 218, 380 218, 496 218" fill="none" stroke="#8e9aaf" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="hsm-wire" data-wire-id="w25" data-chain="chain_25">
+      <path d="M 768 1770 C 842.67 1770, 917.33 1770, 992 1770 C 1003.05 1770, 1012 1761.05, 1012 1750 C 1012 1218.67, 1012 687.33, 1012 156 C 1012 144.95, 1003.05 136, 992 136 C 821.33 136, 650.67 136, 480 136 C 468.95 136, 460 144.95, 460 156 C 460 167.57, 460 179.15, 460 190.72 C 460 200.26, 467.74 208, 477.28 208 C 483.52 208, 489.76 208, 496 208" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 768 1770 C 842.67 1770, 917.33 1770, 992 1770 C 1003.05 1770, 1012 1761.05, 1012 1750 C 1012 1218.67, 1012 687.33, 1012 156 C 1012 144.95, 1003.05 136, 992 136 C 821.33 136, 650.67 136, 480 136 C 468.95 136, 460 144.95, 460 156 C 460 167.57, 460 179.15, 460 190.72 C 460 200.26, 467.74 208, 477.28 208 C 483.52 208, 489.76 208, 496 208" fill="none" stroke="#8e9aaf" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+  <g class="sockets">
+    <circle cx="476" cy="172" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="496" cy="176" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <rect x="492.5" y="204" width="7" height="18" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="656" cy="210" r="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="656" cy="234" r="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="656" cy="258" r="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="444" cy="556" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <polygon points="176,586.5 181.5,592 176,597.5 170.5,592" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="346.52" cy="582" r="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="346.52" cy="602" r="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <polygon points="176,732 181.5,737.5 176,743 170.5,737.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <polygon points="976,724.5 981.5,730 976,735.5 970.5,730" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <polygon points="976,756.5 981.5,762 976,767.5 970.5,762" fill="#e06c75" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="688" cy="592" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="848" cy="594" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="464" cy="560" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <circle cx="464" cy="592" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="624" cy="594" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="572.5" y="724" width="7" height="27" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="734" cy="730" r="4.8" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="734" cy="754" r="4.8" fill="#2a2d32" stroke="#e06c75" stroke-width="2.1"/>
+    <circle cx="476" cy="1012" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="496" cy="1016" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <circle cx="496" cy="1136" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="654" cy="1138" r="4.8" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="654" cy="1162" r="4.8" fill="#2a2d32" stroke="#e06c75" stroke-width="2.1"/>
+    <circle cx="476" cy="1284" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="496" cy="1288" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <circle cx="496" cy="1408" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="654" cy="1410" r="4.8" fill="#2a2d32" stroke="#56d4c0" stroke-width="2.1"/>
+    <circle cx="476" cy="1532" r="5" fill="#98c379" stroke="#1b1d20" stroke-width="1.8"/>
+    <circle cx="496" cy="1536" r="3.2" fill="#98c379" stroke="#1b1d20" stroke-width="1.4"/>
+    <polygon points="336,1266.5 341.5,1272 336,1277.5 330.5,1272" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.5"/>
+    <rect x="811.5" y="1129" width="9" height="290" rx="4.5" fill="#56d4c0" stroke="#1b1d20" stroke-width="1.6"/>
+    <polygon points="816,1101.5 821.5,1107 816,1112.5 810.5,1107" fill="#e06c75" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="384" cy="1768" r="4.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.6"/>
+    <circle cx="544" cy="1770" r="4.5" fill="#8e9aaf" stroke="#1b1d20" stroke-width="1.6"/>
+    <rect x="604.5" y="1764" width="7" height="18" rx="3.5" fill="#6ea8fe" stroke="#1b1d20" stroke-width="1.5"/>
+    <circle cx="768" cy="1770" r="4.5" fill="#8e9aaf" stroke="#1b1d20" stroke-width="1.6"/>
+  </g>
+  <g class="wire-labels">
+    <g class="wire-label" data-chain="chain_9">
+      <rect x="738.17" y="1677" width="109.66" height="18" rx="4" fill="#212327" stroke="#e06c75" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="793" y="1686" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" fill="#e6e8ec" dominant-baseline="central">/ sessionAborted</text>
+    </g>
+    <g class="wire-label" data-chain="chain_16">
+      <rect x="488.15" y="1633" width="221.7" height="18" rx="4" fill="#212327" stroke="#56d4c0" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="599" y="1642" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" fill="#e6e8ec" dominant-baseline="central">[releaseApproved] / promoteRelease</text>
+    </g>
+    <g class="wire-label" data-chain="chain_17">
+      <rect x="655.21" y="1655" width="111.58" height="18" rx="4" fill="#212327" stroke="#e06c75" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="711" y="1664" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="10.2" fill="#e6e8ec" dominant-baseline="central">/ pipelineAborted</text>
+    </g>
+  </g>
+</svg>

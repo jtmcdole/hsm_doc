@@ -89,6 +89,35 @@ void main() {
       expect(svg, contains('TrafficLight'));
     });
 
+    test('overrides layout direction with -d tb on CLI render', () async {
+      fs.file('/work/machine.hsm.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_sampleYaml);
+
+      final lrOut = StringBuffer();
+      final tbOut = StringBuffer();
+      expect(
+        await runHsmCli(
+          ['render', '/work/machine.hsm.yaml', '-d', 'lr'],
+          fileSystem: fs,
+          out: lrOut,
+          err: err,
+        ),
+        ExitCode.success.code,
+      );
+      expect(
+        await runHsmCli(
+          ['render', '/work/machine.hsm.yaml', '-d', 'tb'],
+          fileSystem: fs,
+          out: tbOut,
+          err: err,
+        ),
+        ExitCode.success.code,
+      );
+      expect('$tbOut', startsWith('<svg'));
+      expect('$tbOut', isNot(equals('$lrOut')));
+    });
+
     test('renders from stdin to stdout with --collapse and --no-grid', () async {
       final code = await runHsmCli(
         ['render', '-', '--collapse', 'green', '--no-grid'],

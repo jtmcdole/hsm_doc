@@ -73,11 +73,48 @@ final class NodeKindConverter implements JsonConverter<NodeKind?, String?> {
   };
 }
 
+/// Primary rank progression axis of a statechart diagram.
+@JsonEnum(alwaysCreate: true)
+enum LayoutDirection {
+  /// Left-to-right progression (ranks flow horizontally along X).
+  @JsonValue('lr')
+  lr,
+
+  /// Top-to-bottom progression (ranks stack vertically along Y while cards
+  /// keep West-in / East-out socket polarity).
+  @JsonValue('tb')
+  tb,
+}
+
+/// Converts `.hsm.yaml` `direction:` strings, accepting `lr`, `tb`, and `td`.
+final class LayoutDirectionConverter
+    implements JsonConverter<LayoutDirection, String?> {
+  /// Creates a [LayoutDirectionConverter].
+  const LayoutDirectionConverter();
+
+  @override
+  LayoutDirection fromJson(String? json) =>
+      switch (json?.trim().toLowerCase()) {
+        null || '' || 'lr' => .lr,
+        'tb' || 'td' => .tb,
+        final other => throw FormatException(
+          'Invalid layout direction "$other". Expected "lr" or "tb" ("td").',
+        ),
+      };
+
+  @override
+  String toJson(LayoutDirection object) => _$LayoutDirectionEnumMap[object]!;
+}
+
 /// The root AST decoded from a `.hsm.yaml` statechart document.
 @JsonSerializable(anyMap: true, checked: true, disallowUnrecognizedKeys: true)
 final class HsmDocument {
   /// Optional display name of the state machine.
   final String? machine;
+
+  /// Primary layout progression axis (`lr` default, or `tb` / `td` vertical).
+  @LayoutDirectionConverter()
+  final LayoutDirection direction;
 
   /// Optional color override (hex or palette name) for the root container.
   final String? color;
@@ -124,6 +161,7 @@ final class HsmDocument {
   /// Creates an [HsmDocument].
   const HsmDocument({
     this.machine,
+    this.direction = .lr,
     this.color,
     this.initial,
     this.initialAction,

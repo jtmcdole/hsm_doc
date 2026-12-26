@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../model/document.dart';
 import '../routing/router.dart';
+import '../routing/tb_router.dart';
 import '../scene/geometry.dart';
 import '../scene/palette.dart';
 import '../scene/scene.dart';
@@ -15,21 +16,31 @@ final class SceneLayouter {
   /// Typography and spacing constants.
   final LayoutMetrics metrics;
 
-  /// Wire router used for S-curves, interior local lanes, and 1D-tracked
-  /// corridor detours.
+  /// Wire router used for left-to-right (`direction: lr`) S-curves, interior
+  /// local lanes, and 1D-tracked horizontal corridor detours.
   final WireRouter router;
+
+  /// Wire router used for top-to-bottom (`direction: tb`) inter-rank Z-channels
+  /// and local-obstacle East/West vertical corridors.
+  final TbWireRouter tbRouter;
 
   /// Creates a [SceneLayouter].
   const SceneLayouter({
     this.metrics = const LayoutMetrics(),
     this.router = const WireRouter(),
+    this.tbRouter = const TbWireRouter(),
   });
 
   /// Lays out [document] into an immutable [PositionedScene].
+  ///
+  /// Pass [direction] to override [HsmDocument.direction] (for example, via
+  /// `hsm render -d tb`).
   PositionedScene layout(
     HsmDocument document, {
     Set<String> collapsedIds = const {},
+    LayoutDirection? direction,
   }) {
+    final effectiveDirection = direction ?? document.direction;
     final graph = DiagramGraph.fromDocument(
       document,
       collapsedOverrides: collapsedIds,
@@ -55,6 +66,7 @@ final class SceneLayouter {
       initialId: document.initial,
       entryPorts: const {},
       exitPorts: const {},
+      direction: effectiveDirection,
     );
 
     final titleBand = document.machine != null ? 32.0 : 0.0;
@@ -85,7 +97,11 @@ final class SceneLayouter {
     );
   }
 
-  _SubLayout _layoutNode(DiagramGraph graph, String id) {
+  _SubLayout _layoutNode(
+    DiagramGraph graph,
+    String id, {
+    required LayoutDirection direction,
+  }) {
     final node = graph.nodesById[id]!;
     final isCollapsed = graph.collapsedIds.contains(id);
     final childIds = graph.childrenByContainer[id] ?? const [];
@@ -95,9 +111,9 @@ final class SceneLayouter {
       return _layoutLeafOrCollapsed(graph, id, node, isCollapsed: isCollapsed);
     }
     if (kind == .parallel) {
-      return _layoutParallel(graph, id, node, childIds);
+      return _layoutParallel(graph, id, node, childIds, direction: direction);
     }
-    return _layoutComposite(graph, id, node, childIds);
+    return _layoutComposite(graph, id, node, childIds, direction: direction);
   }
 
   _SubLayout _layoutLeafOrCollapsed(
@@ -196,8 +212,9 @@ final class SceneLayouter {
     DiagramGraph graph,
     String id,
     StateNode node,
-    List<String> childIds,
-  ) {
+    List<String> childIds, {
+    required LayoutDirection direction,
+  }) {
     final depth = graph.depthById[id] ?? 0;
     final title = node.label ?? id;
     final handlers = graph.handlersByState[id] ?? const [];
@@ -226,6 +243,7 @@ final class SceneLayouter {
       initialId: node.initial,
       entryPorts: node.entryPoints,
       exitPorts: node.exitPoints,
+      direction: direction,
       downwardLocalX: downwardLocalX,
       downwardLocalStartYBySocket: {
         for (final MapEntry(:key, :value) in preHandlerRowYs.entries)
@@ -325,8 +343,9 @@ final class SceneLayouter {
     DiagramGraph graph,
     String id,
     StateNode node,
-    List<String> regionIds,
-  ) {
+    List<String> regionIds, {
+    required LayoutDirection direction,
+  }) {
     final depth = graph.depthById[id] ?? 0;
     final title = node.label ?? id;
     final handlers = graph.handlersByState[id] ?? const [];
@@ -339,7 +358,11 @@ final class SceneLayouter {
         ? _parallelExitAlleyWidth(node.exitPoints)
         : metrics.regionPadH;
 
-    final regionLayouts = _layoutAllRegions(graph, regionIds);
+    final regionLayouts = _layoutAllRegions(
+      graph,
+      regionIds,
+      direction: direction,
+    );
     var maxRegionWidth = 0.0;
     for (final sub in regionLayouts.values) {
       if (sub.width > maxRegionWidth) maxRegionWidth = sub.width;
@@ -469,13 +492,33 @@ final class SceneLayouter {
     required String? initialId,
     required Map<String, BorderSpec> entryPorts,
     required Map<String, BorderSpec> exitPorts,
+    LayoutDirection direction = .lr,
+    bool isParallelRegion = false,
     double downwardLocalX = 44.0,
     Map<String, double> downwardLocalStartYBySocket = const {},
     double? padHOverride,
     double? padVOverride,
   }) {
+    if (direction == .tb) {
+      final tbResult = _tryLayoutGroupTb(
+        graph: graph,
+        containerId: containerId,
+        childIds: childIds,
+        initialId: initialId,
+        entryPorts: entryPorts,
+        exitPorts: exitPorts,
+        isParallelRegion: isParallelRegion,
+        downwardLocalX: downwardLocalX,
+        downwardLocalStartYBySocket: downwardLocalStartYBySocket,
+        padHOverride: padHOverride,
+        padVOverride: padVOverride,
+      );
+      if (tbResult != null) return tbResult;
+    }
+
     final childLayouts = <String, _SubLayout>{
-      for (final childId in childIds) childId: _layoutNode(graph, childId),
+      for (final childId in childIds)
+        childId: _layoutNode(graph, childId, direction: direction),
     };
     final scopeEdges = graph.edgesInScope(containerId);
     final siblingEdges = _collectSiblingEdges(graph, containerId, scopeEdges);
@@ -715,6 +758,466 @@ final class SceneLayouter {
       routedWires: routedWires,
       width: finalWidth,
       height: finalHeight,
+    );
+  }
+
+  _SubLayout? _tryLayoutGroupTb({
+    required DiagramGraph graph,
+    required String containerId,
+    required List<String> childIds,
+    required String? initialId,
+    required Map<String, BorderSpec> entryPorts,
+    required Map<String, BorderSpec> exitPorts,
+    required bool isParallelRegion,
+    required double downwardLocalX,
+    required Map<String, double> downwardLocalStartYBySocket,
+    double? padHOverride,
+    double? padVOverride,
+  }) {
+    final scopeEdges = graph.edgesInScope(containerId);
+    final siblingEdges = _collectSiblingEdges(graph, containerId, scopeEdges);
+    final previewRank = computeRankLayout(
+      nodeIds: childIds,
+      edges: siblingEdges,
+      initialId: initialId != null && childIds.contains(initialId)
+          ? initialId
+          : null,
+      entryPortOrder: _computeEntryPortOrder(graph, containerId, entryPorts),
+    );
+    // Parallel regions with only a single rank stay vertically stacked (like
+    // lr) so Parallel containers remain narrow for GitHub columns.
+    if (isParallelRegion && previewRank.columns.length <= 1) return null;
+    return _layoutGroupTb(
+      graph: graph,
+      containerId: containerId,
+      childIds: childIds,
+      initialId: initialId,
+      entryPorts: entryPorts,
+      exitPorts: exitPorts,
+      scopeEdges: scopeEdges,
+      initialRank: previewRank,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: downwardLocalStartYBySocket,
+      padHOverride: padHOverride,
+      padVOverride: padVOverride,
+    );
+  }
+
+  _SubLayout _layoutGroupTb({
+    required DiagramGraph graph,
+    required String containerId,
+    required List<String> childIds,
+    required String? initialId,
+    required Map<String, BorderSpec> entryPorts,
+    required Map<String, BorderSpec> exitPorts,
+    required List<GraphEdge> scopeEdges,
+    required RankLayout initialRank,
+    required double downwardLocalX,
+    required Map<String, double> downwardLocalStartYBySocket,
+    double? padHOverride,
+    double? padVOverride,
+  }) {
+    final childLayouts = <String, _SubLayout>{
+      for (final childId in childIds)
+        childId: _layoutNode(graph, childId, direction: .tb),
+    };
+    final ranked = _refineRowsHorizontallyForTb(
+      graph: graph,
+      containerId: containerId,
+      ranked: initialRank,
+      childLayouts: childLayouts,
+      scopeEdges: scopeEdges,
+    );
+
+    final entrySubSpecs = graph.entrySubRowsByOwner[containerId] ?? const [];
+    final hasStartMarker = initialId != null;
+    final hasLeftHistory =
+        graph.shallowHistoryStates.contains(containerId) ||
+        graph.deepHistoryStates.contains(containerId);
+    final hasDownwardLocal = graph.downwardLocalContainers.contains(containerId);
+
+    final baseLeftPad = _computeLeftPadding(
+      graph: graph,
+      containerId: containerId,
+      entryPorts: entryPorts,
+      entrySubSpecs: entrySubSpecs,
+      hasStartMarker: hasStartMarker,
+      hasLeftHistory: hasLeftHistory,
+      hasDownwardLocal: hasDownwardLocal,
+      padHOverride: padHOverride,
+    );
+    final baseRightPad = _computeRightPadding(
+      exitPorts: exitPorts,
+      hasUpwardLocal: graph.upwardLocalAncestors.contains(containerId),
+      padHOverride: padHOverride,
+    );
+    final basePadV = metrics.snap8Up(padVOverride ?? metrics.containerPadV);
+    const colGap = 64.0;
+
+    final rowWidths = [
+      for (final row in ranked.columns)
+        _tbRowWidth(row, childLayouts, colGap: colGap),
+    ];
+    final rowHeights = [
+      for (final row in ranked.columns) _tbRowHeight(row, childLayouts),
+    ];
+    final maxRowWidth = metrics.snap16Up(_maxDouble(rowWidths));
+
+    final baseChannels = [
+      for (var c = 0; c <= ranked.columns.length; c++)
+        c == 0 || c == ranked.columns.length ? 0.0 : 48.0,
+    ];
+    final basePlaced = _placeTbRows(
+      rows: ranked.columns,
+      childLayouts: childLayouts,
+      rowWidths: rowWidths,
+      rowHeights: rowHeights,
+      maxRowWidth: maxRowWidth,
+      startX: baseLeftPad,
+      padV: basePadV,
+      channelHeights: baseChannels,
+      colGap: colGap,
+    );
+    final baseWidth = metrics.snap16Up(baseLeftPad + maxRowWidth + baseRightPad);
+    final baseHeight = metrics.snap8Up(
+      math.max(
+        basePlaced.channelBottoms.last + basePadV,
+        _entryAlleyRequiredHeight(
+              entryPorts,
+              entrySubSpecs,
+              hasLeftHistory: hasLeftHistory,
+            ) +
+            basePadV * 2,
+      ),
+    );
+
+    final baseSockets = _collectGroupSockets(
+      graph: graph,
+      containerId: containerId,
+      childLayouts: childLayouts,
+      childOrigins: basePlaced.origins,
+      containerWidth: baseWidth,
+      contentHeight: baseHeight,
+      initialId: initialId,
+      entryPorts: entryPorts,
+      exitPorts: exitPorts,
+      entrySubSpecs: entrySubSpecs,
+      scopeEdges: scopeEdges,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: downwardLocalStartYBySocket,
+    );
+    final baseRequests = _buildRouteRequests(
+      graph: graph,
+      containerId: containerId,
+      scopeEdges: scopeEdges,
+      ranked: ranked,
+      socketPos: baseSockets.positions,
+      rankCount: ranked.columns.length,
+    );
+    final baseObstacles = _buildObstacles(childIds, childLayouts, basePlaced.origins);
+
+    final plan = tbRouter.plan(
+      requests: baseRequests,
+      obstacles: baseObstacles,
+      rowCount: ranked.columns.length,
+      rowTops: basePlaced.rowTops,
+      rowBottoms: basePlaced.rowBottoms,
+      contentLeft: baseLeftPad,
+      contentRight: baseLeftPad + maxRowWidth,
+    );
+
+    final finalLeft = metrics.snap16Up(baseLeftPad + plan.leftExtra);
+    final finalRightPad = metrics.snap16Up(baseRightPad + plan.rightExtra);
+    final finalPlaced = _placeTbRows(
+      rows: ranked.columns,
+      childLayouts: childLayouts,
+      rowWidths: rowWidths,
+      rowHeights: rowHeights,
+      maxRowWidth: maxRowWidth,
+      startX: finalLeft,
+      padV: basePadV,
+      channelHeights: plan.channelHeights,
+      colGap: colGap,
+    );
+    final finalWidth = metrics.snap16Up(finalLeft + maxRowWidth + finalRightPad);
+    final finalHeight = metrics.snap8Up(
+      math.max(
+        finalPlaced.channelBottoms.last + basePadV,
+        _entryAlleyRequiredHeight(
+              entryPorts,
+              entrySubSpecs,
+              hasLeftHistory: hasLeftHistory,
+            ) +
+            basePadV * 2,
+      ),
+    );
+
+    final finalSockets = _collectGroupSockets(
+      graph: graph,
+      containerId: containerId,
+      childLayouts: childLayouts,
+      childOrigins: finalPlaced.origins,
+      containerWidth: finalWidth,
+      contentHeight: finalHeight,
+      initialId: initialId,
+      entryPorts: entryPorts,
+      exitPorts: exitPorts,
+      entrySubSpecs: entrySubSpecs,
+      scopeEdges: scopeEdges,
+      downwardLocalX: downwardLocalX,
+      downwardLocalStartYBySocket: downwardLocalStartYBySocket,
+    );
+    final finalRequests = _buildRouteRequests(
+      graph: graph,
+      containerId: containerId,
+      scopeEdges: scopeEdges,
+      ranked: ranked,
+      socketPos: finalSockets.positions,
+      rankCount: ranked.columns.length,
+    );
+    final allSocketsById = _indexGroupSockets(
+      childLayouts,
+      finalPlaced.origins,
+      finalSockets.ownSockets,
+    );
+    final finalObstacles = _buildObstacles(
+      childIds,
+      childLayouts,
+      finalPlaced.origins,
+    );
+
+    final routedWires = tbRouter.emit(
+      plan: plan,
+      requests: finalRequests,
+      channelTops: finalPlaced.channelTops,
+      channelBottoms: finalPlaced.channelBottoms,
+      contentLeft: finalLeft,
+      contentRight: finalLeft + maxRowWidth,
+      socketsById: allSocketsById,
+      obstacles: finalObstacles,
+    );
+
+    return _assembleGroupSubLayout(
+      childIds: childIds,
+      childLayouts: childLayouts,
+      childOrigins: finalPlaced.origins,
+      ownSockets: finalSockets.ownSockets,
+      borderPills: finalSockets.borderPills,
+      entrySubRows: finalSockets.entrySubRows,
+      routedWires: routedWires,
+      width: finalWidth,
+      height: finalHeight,
+    );
+  }
+
+  List<RouteObstacle> _buildObstacles(
+    List<String> childIds,
+    Map<String, _SubLayout> childLayouts,
+    Map<String, Vec2> origins,
+  ) => [
+    for (final childId in childIds)
+      RouteObstacle(
+        cardId: childId,
+        rect: Rect2D(
+          left: origins[childId]!.x,
+          top: origins[childId]!.y,
+          width: childLayouts[childId]!.width,
+          height: childLayouts[childId]!.height,
+        ),
+      ),
+  ];
+
+  RankLayout _refineRowsHorizontallyForTb({
+    required DiagramGraph graph,
+    required String containerId,
+    required RankLayout ranked,
+    required Map<String, _SubLayout> childLayouts,
+    required List<GraphEdge> scopeEdges,
+  }) {
+    if (ranked.columns.length < 2) return ranked;
+    final rows = [for (final r in ranked.columns) [...r]];
+    final cardCenterX = <String, double>{};
+    final socketYById = <String, double>{};
+
+    _recordTbRowMetrics(rows[0], childLayouts, cardCenterX, socketYById);
+    for (var r = 1; r < rows.length; r++) {
+      _sortTbRow(
+        graph: graph,
+        containerId: containerId,
+        row: rows[r],
+        prevRank: r - 1,
+        rankOf: ranked.rankOf,
+        scopeEdges: scopeEdges,
+        cardCenterX: cardCenterX,
+        socketYById: socketYById,
+      );
+      _recordTbRowMetrics(rows[r], childLayouts, cardCenterX, socketYById);
+    }
+    return RankLayout(
+      columns: rows,
+      rankOf: ranked.rankOf,
+      backEdgeKeys: ranked.backEdgeKeys,
+    );
+  }
+
+  void _recordTbRowMetrics(
+    List<String> row,
+    Map<String, _SubLayout> childLayouts,
+    Map<String, double> cardCenterX,
+    Map<String, double> socketYById,
+  ) {
+    var cursorX = 0.0;
+    for (final id in row) {
+      final sub = childLayouts[id]!;
+      cardCenterX[id] = cursorX + sub.width / 2;
+      for (final s in sub.sockets) {
+        socketYById[s.id] = s.center.y;
+      }
+      cursorX += sub.width + 64.0;
+    }
+  }
+
+  void _sortTbRow({
+    required DiagramGraph graph,
+    required String containerId,
+    required List<String> row,
+    required int prevRank,
+    required Map<String, int> rankOf,
+    required List<GraphEdge> scopeEdges,
+    required Map<String, double> cardCenterX,
+    required Map<String, double> socketYById,
+  }) {
+    if (row.length <= 1) return;
+    final decl = {for (var i = 0; i < row.length; i++) row[i]: i};
+    final scores = <String, (double x, double negSocketY)>{
+      for (final id in row)
+        id: _tbParentBarycenter(
+          graph: graph,
+          containerId: containerId,
+          targetChildId: id,
+          prevRank: prevRank,
+          rankOf: rankOf,
+          scopeEdges: scopeEdges,
+          cardCenterX: cardCenterX,
+          socketYById: socketYById,
+          fallbackX: decl[id]! * 10_000.0,
+        ),
+    };
+    row.sort((a, b) {
+      final sa = scores[a]!;
+      final sb = scores[b]!;
+      final cmpX = sa.$1.compareTo(sb.$1);
+      if (cmpX != 0) return cmpX;
+      // Within a single-parent fan-out, lower East socket maps leftmost so
+      // Z-channel tracks peel off cleanly without crossing.
+      final cmpY = sa.$2.compareTo(sb.$2);
+      return cmpY != 0 ? cmpY : decl[a]!.compareTo(decl[b]!);
+    });
+  }
+
+  (double, double) _tbParentBarycenter({
+    required DiagramGraph graph,
+    required String containerId,
+    required String targetChildId,
+    required int prevRank,
+    required Map<String, int> rankOf,
+    required List<GraphEdge> scopeEdges,
+    required Map<String, double> cardCenterX,
+    required Map<String, double> socketYById,
+    required double fallbackX,
+  }) {
+    var sumX = 0.0;
+    var sumY = 0.0;
+    var count = 0;
+    for (final edge in scopeEdges) {
+      if (edge.isStartMarker) continue;
+      final toChild = graph.directChildContaining(containerId, edge.toCardId);
+      if (toChild != targetChildId) continue;
+      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      if (fromChild == null || rankOf[fromChild] != prevRank) continue;
+      if (cardCenterX[fromChild] case final cx?) {
+        sumX += cx;
+        sumY += socketYById[edge.fromSocketId] ?? 0.0;
+        count++;
+      }
+    }
+    if (count == 0) return (fallbackX, 0.0);
+    return (sumX / count, -(sumY / count));
+  }
+
+  double _tbRowWidth(
+    List<String> row,
+    Map<String, _SubLayout> childLayouts, {
+    required double colGap,
+  }) {
+    var width = 0.0;
+    for (var i = 0; i < row.length; i++) {
+      width += childLayouts[row[i]]!.width;
+      if (i > 0) width += colGap;
+    }
+    return width;
+  }
+
+  double _tbRowHeight(
+    List<String> row,
+    Map<String, _SubLayout> childLayouts,
+  ) {
+    var maxH = 0.0;
+    for (final id in row) {
+      final h = childLayouts[id]!.height;
+      if (h > maxH) maxH = h;
+    }
+    return metrics.snap8Up(maxH);
+  }
+
+  _TbRowPlacement _placeTbRows({
+    required List<List<String>> rows,
+    required Map<String, _SubLayout> childLayouts,
+    required List<double> rowWidths,
+    required List<double> rowHeights,
+    required double maxRowWidth,
+    required double startX,
+    required double padV,
+    required List<double> channelHeights,
+    required double colGap,
+  }) {
+    final origins = <String, Vec2>{};
+    final rowTops = <double>[];
+    final rowBottoms = <double>[];
+    final channelTops = <double>[padV];
+    final channelBottoms = <double>[metrics.snap8Up(padV + channelHeights[0])];
+
+    var cursorY = channelBottoms.first;
+    final spineX = startX + maxRowWidth / 2;
+
+    for (var r = 0; r < rows.length; r++) {
+      final row = rows[r];
+      final rowTop = cursorY;
+      final rowH = rowHeights[r];
+      rowTops.add(rowTop);
+      rowBottoms.add(rowTop + rowH);
+
+      var cursorX = metrics.snap16(spineX - rowWidths[r] / 2);
+      for (final id in row) {
+        final sub = childLayouts[id]!;
+        final y = metrics.snap8Up(rowTop + (rowH - sub.height) / 2);
+        origins[id] = Vec2(cursorX, y);
+        cursorX = metrics.snap16(cursorX + sub.width + colGap);
+      }
+
+      final chTop = rowTop + rowH;
+      final chBot = metrics.snap8Up(chTop + channelHeights[r + 1]);
+      channelTops.add(chTop);
+      channelBottoms.add(chBot);
+      cursorY = chBot;
+    }
+
+    return _TbRowPlacement(
+      origins: origins,
+      rowTops: rowTops,
+      rowBottoms: rowBottoms,
+      channelTops: channelTops,
+      channelBottoms: channelBottoms,
     );
   }
 
@@ -2486,8 +2989,9 @@ final class SceneLayouter {
 
   Map<String, _SubLayout> _layoutAllRegions(
     DiagramGraph graph,
-    List<String> regionIds,
-  ) => {
+    List<String> regionIds, {
+    required LayoutDirection direction,
+  }) => {
     for (final regionId in regionIds)
       regionId: _layoutGroup(
         graph: graph,
@@ -2496,6 +3000,8 @@ final class SceneLayouter {
         initialId: graph.nodesById[regionId]!.initial,
         entryPorts: const {},
         exitPorts: const {},
+        direction: direction,
+        isParallelRegion: true,
         padHOverride: metrics.regionPadH,
         padVOverride: metrics.regionPadV,
       ),
@@ -2858,6 +3364,22 @@ final class SceneLayouter {
     }
     return sum / values.length;
   }
+}
+
+final class _TbRowPlacement {
+  final Map<String, Vec2> origins;
+  final List<double> rowTops;
+  final List<double> rowBottoms;
+  final List<double> channelTops;
+  final List<double> channelBottoms;
+
+  const _TbRowPlacement({
+    required this.origins,
+    required this.rowTops,
+    required this.rowBottoms,
+    required this.channelTops,
+    required this.channelBottoms,
+  });
 }
 
 final class _SubLayout {

@@ -15,6 +15,9 @@ const _goldenNames = <String>[
   '08_corridor_loopbacks',
   '09_deployment_workflow',
   '10_kitchen_sink',
+  '11_corridor_loopbacks_tb',
+  '12_deployment_workflow_tb',
+  '13_fork_and_join_tb',
 ];
 
 final _textElementPattern = RegExp(

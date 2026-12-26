@@ -13,6 +13,7 @@ HsmDocument _$HsmDocumentFromJson(
     json,
     allowedKeys: const [
       'machine',
+      'direction',
       'color',
       'initial',
       'initialAction',
@@ -29,6 +30,12 @@ HsmDocument _$HsmDocumentFromJson(
   );
   final val = HsmDocument(
     machine: $checkedConvert('machine', (v) => v as String?),
+    direction: $checkedConvert(
+      'direction',
+      (v) => v == null
+          ? .lr
+          : const LayoutDirectionConverter().fromJson(v as String?),
+    ),
     color: $checkedConvert('color', (v) => v as String?),
     initial: $checkedConvert('initial', (v) => v as String?),
     initialAction: $checkedConvert('initialAction', (v) => v as String?),
@@ -68,6 +75,7 @@ HsmDocument _$HsmDocumentFromJson(
 Map<String, dynamic> _$HsmDocumentToJson(HsmDocument instance) =>
     <String, dynamic>{
       'machine': instance.machine,
+      'direction': const LayoutDirectionConverter().toJson(instance.direction),
       'color': instance.color,
       'initial': instance.initial,
       'initialAction': instance.initialAction,
@@ -296,4 +304,9 @@ const _$NodeKindEnumMap = {
   NodeKind.join: 'join',
   NodeKind.finish: 'finish',
   NodeKind.terminate: 'terminate',
+};
+
+const _$LayoutDirectionEnumMap = {
+  LayoutDirection.lr: 'lr',
+  LayoutDirection.tb: 'tb',
 };

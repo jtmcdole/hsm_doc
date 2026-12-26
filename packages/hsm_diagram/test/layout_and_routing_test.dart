@@ -308,6 +308,96 @@ void main() {
       );
       expect(crossWire, hasLength(1));
     });
+
+    test('lays out top-to-bottom (direction: tb) with vertical ranks and West-in/East-out cards', () {
+      expect(const LayoutDirectionConverter().fromJson('td'), LayoutDirection.tb);
+      expect(const LayoutDirectionConverter().fromJson('lr'), LayoutDirection.lr);
+      expect(const LayoutDirectionConverter().toJson(LayoutDirection.tb), 'tb');
+      expect(
+        () => const LayoutDirectionConverter().fromJson('rl'),
+        throwsFormatException,
+      );
+
+      final tbScene = const SceneLayouter().layout(doc, direction: .tb);
+      final byId = {for (final c in tbScene.cards) c.id: c};
+
+      // Ranks stack vertically top-to-bottom while keeping narrow GitHub width.
+      expect(byId['idle']!.rect.bottom, lessThan(byId['session']!.rect.top));
+      expect(byId['session']!.rect.bottom, lessThan(byId['pipeline']!.rect.top));
+      expect(byId['pipeline']!.rect.bottom, lessThan(byId['deployed']!.rect.top));
+      expect(byId['pipeline']!.rect.bottom, lessThan(byId['error']!.rect.top));
+      expect(tbScene.canvas.height, greaterThan(tbScene.canvas.width));
+
+      // Border ports stay West-in / East-out on composite & parallel containers.
+      final sockets = {for (final s in tbScene.sockets) s.id: s};
+      expect(sockets['ep:pipeline:fast']!.side, SocketSide.west);
+      expect(sockets['xp:pipeline:success']!.side, SocketSide.east);
+      expect(sockets['xp:pipeline:success']!.shape, SocketShape.barrierPillBar);
+
+      // Zero tunneling through unrelated top-level sibling cards.
+      final topCards = [
+        for (final c in tbScene.cards)
+          if (c.depth == 0) c,
+      ];
+      final topIds = {for (final c in topCards) c.id};
+      for (final wire in tbScene.wires) {
+        final fromOwner = _ownerOf(tbScene, wire.fromSocketId);
+        final toOwner = _ownerOf(tbScene, wire.toSocketId);
+        if (!topIds.contains(fromOwner) || !topIds.contains(toOwner)) continue;
+        for (final card in topCards) {
+          if (card.id == fromOwner || card.id == toOwner) continue;
+          for (final seg in wire.segments) {
+            expect(
+              seg.intersectsRect(card.rect),
+              isFalse,
+              reason:
+                  'TB wire ${wire.id} (${wire.fromSocketId} -> ${wire.toSocketId}) '
+                  'tunneled through sibling card ${card.id}',
+            );
+          }
+        }
+      }
+    });
+
+    test('renders local transitions, history targets, kitchen sink, and dense corridors in TB mode', () {
+      for (final fixture in [
+        '01_transition_kinds.hsm.yaml',
+        '04_history_shallow_deep.hsm.yaml',
+        '10_kitchen_sink.hsm.yaml',
+      ]) {
+        final yaml = File('test/goldens/$fixture').readAsStringSync();
+        final parsed = parseHsmYaml(yaml);
+        final scene = const SceneLayouter().layout(parsed, direction: .tb);
+        expect(scene.cards, isNotEmpty, reason: fixture);
+        expect(scene.wires, isNotEmpty, reason: fixture);
+      }
+
+      // Exercise greedy vertical side scoring (> 10 Case C corridor wires).
+      final denseStates = <String, StateNode>{
+        for (var i = 0; i < 6; i++)
+          's$i': StateNode(
+            on: {
+              if (i < 5) 'next': [TransitionSpec(to: 's${i + 1}')],
+              for (var j = 0; j < i; j++)
+                if (i - j >= 2 || j == 0)
+                  'back$j': [
+                    TransitionSpec(to: 's$j', action: 'act_${i}_$j'),
+                  ],
+              if (i + 2 < 6)
+                'skip': [TransitionSpec(to: 's${i + 2}')],
+            },
+          ),
+      };
+      final denseDoc = HsmDocument(
+        machine: 'DenseTb',
+        direction: .tb,
+        initial: 's0',
+        states: denseStates,
+      );
+      final denseScene = const SceneLayouter().layout(denseDoc);
+      expect(denseScene.cards, hasLength(6));
+      expect(denseScene.wires.length, greaterThan(15));
+    });
   });
 
   group('Geometry and Palette primitives', () {

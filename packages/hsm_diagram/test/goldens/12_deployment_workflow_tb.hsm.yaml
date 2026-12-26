@@ -1,0 +1,76 @@
+machine: DeploymentWorkflow
+direction: tb
+initial: idle
+
+states:
+  idle:
+    on:
+      warmStart: { to: session, entry: warm, kind: external }
+      coldStart: { to: session, entry: cold, kind: external }
+      runPipeline: { to: pipeline, entry: fast, kind: external }
+
+  session:
+    initial: fullInit
+    entry: enterSession
+    exit: exitSession
+    entryPoints:
+      warm: { to: ready, action: warmResume }
+      cold:
+        - { to: cachedInit, guard: hasWarmCache }
+        - fullInit
+    exitPoints:
+      success: { to: pipeline, entry: fast }
+      abort: { to: error, action: sessionAborted }
+    states:
+      cachedInit:
+        on:
+          runPipeline: { to: ready, kind: external }
+      fullInit:
+        on:
+          warmStart: { to: ready, kind: external }
+      ready:
+        on:
+          runPipeline: { exit: success }
+          abort: { exit: abort }
+
+  pipeline:
+    type: parallel
+    entry: enterPipeline
+    exit: exitPipeline
+    entryPoints:
+      fast:
+        - compileFast
+        - testFast
+    exitPoints:
+      success: { to: deployed, guard: releaseApproved, action: promoteRelease }
+      abort: { to: error, action: pipelineAborted }
+    regions:
+      buildRegion:
+        initial: compileDefault
+        states:
+          compileDefault:
+          compileFast:
+            on:
+              buildDone: { exit: success }
+              abort: { exit: abort }
+      testRegion:
+        initial: testDefault
+        states:
+          testDefault:
+          testFast:
+            on:
+              testsDone: { exit: success }
+      telemetryRegion:
+        initial: telemetryActive
+        states:
+          telemetryActive:
+
+  deployed:
+    color: green
+    on:
+      reset: { to: idle, kind: external }
+
+  error:
+    color: red
+    on:
+      reset: { to: idle, kind: external }

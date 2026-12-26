@@ -89,6 +89,12 @@ final class _RenderCommand extends Command<int> {
         abbr: 'o',
         help: 'Write SVG to a file path instead of stdout.',
       )
+      ..addOption(
+        'direction',
+        abbr: 'd',
+        allowed: const ['lr', 'tb', 'td'],
+        help: 'Override layout direction (lr or tb).',
+      )
       ..addMultiOption(
         'collapse',
         help: 'Comma-separated state IDs to render collapsed.',
@@ -126,9 +132,14 @@ final class _RenderCommand extends Command<int> {
     }
 
     final collapsedIds = _parseCollapseIds(results.multiOption('collapse'));
+    final dirOption = results.option('direction');
+    final directionOverride = dirOption == null
+        ? null
+        : const LayoutDirectionConverter().fromJson(dirOption);
     final scene = const SceneLayouter().layout(
       document,
       collapsedIds: collapsedIds,
+      direction: directionOverride,
     );
     final svg = SvgEncoder(showGrid: results.flag('grid')).encode(scene);
 

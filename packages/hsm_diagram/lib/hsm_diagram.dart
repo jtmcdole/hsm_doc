@@ -15,6 +15,8 @@ export 'src/model/document.dart'
         HistoryDefaultSpec,
         HistoryKind,
         HsmDocument,
+        LayoutDirection,
+        LayoutDirectionConverter,
         NodeKind,
         NodeKindConverter,
         StateNode,
@@ -24,6 +26,7 @@ export 'src/model/validator.dart'
     show Diagnostic, DiagnosticSeverity, HsmValidator;
 export 'src/routing/router.dart'
     show CorridorPlan, RouteObstacle, RouteRequest, WireRouter;
+export 'src/routing/tb_router.dart' show TbCorridorPlan, TbWireRouter;
 export 'src/routing/tracks.dart'
     show TrackAssignment, TrackInterval, assignTracks;
 export 'src/scene/geometry.dart'

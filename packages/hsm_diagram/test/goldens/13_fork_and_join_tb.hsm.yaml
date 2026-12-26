@@ -1,0 +1,44 @@
+machine: ForkAndJoin
+direction: tb
+initial: queued
+
+states:
+  queued:
+    on:
+      dispatch: splitWork
+
+  splitWork:
+    type: fork
+    targets:
+      - compileArtifact
+      - signArtifact
+
+  processing:
+    type: parallel
+    regions:
+      build:
+        initial: compileArtifact
+        states:
+          compileArtifact:
+            completion: syncBarrier
+      security:
+        initial: signArtifact
+        states:
+          signArtifact:
+            completion: syncBarrier
+
+  syncBarrier:
+    type: join
+    branches:
+      - { guard: checksumsValid, to: published, action: pushRelease }
+    else: { to: quarantined, action: alertSecOps }
+
+  published:
+    color: green
+    on:
+      nextJob: queued
+
+  quarantined:
+    color: red
+    on:
+      retry: queued
