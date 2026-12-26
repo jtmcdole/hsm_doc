@@ -3,11 +3,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:hsm_blueprint_export/hsm_blueprint_export.dart';
+import 'package:hsm_diagram/hsm_diagram.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:syntax_highlight/syntax_highlight.dart';
 
 import '../viewmodel/studio_view_model.dart';
-import 'editor_theme.dart';
+import 'completion_engine.dart';
+import 'hsm_yaml_highlighter.dart';
 
 /// Fixed monospace line height (`20.0px`) mapping line index `i` 1:1 to `i * 20`.
 const double kEditorLineHeight = 20.0;
@@ -18,6 +19,8 @@ const double kEditorFontSize = 13.0;
 const double _kTopPad = 10.0;
 const double _kLeftTextPad = 12.0;
 const double _kGutterWidth = 52.0;
+const double _kPopupWidth = 272.0;
+const double _kPopupRowHeight = 26.0;
 
 const _kEditorTextStyle = TextStyle(
   fontFamily: 'HsmMono',
@@ -35,9 +38,10 @@ const _kEditorStrut = StrutStyle(
   forceStrutHeight: true,
 );
 
-/// Lean custom `.hsm.yaml` code editor with `syntax_highlight`, synchronized
-/// line-number gutter, diagnostic squiggles, Tab/Shift+Tab/Enter ergonomics,
-/// animated jump-to-line highlight-fade, and collapsible diagnostics drawer.
+/// Lean custom `.hsm.yaml` code editor with semantic HSM DSL + flow-map
+/// highlighting, scoped `OverlayPortal` auto-complete, synchronized gutter,
+/// diagnostic squiggles, Tab/Shift+Tab/Enter ergonomics, animated jump fade,
+/// and collapsible diagnostics drawer.
 final class CodeEditorPane extends StatefulWidget {
   /// Studio ViewModel driving source text, caret tracking, and diagnostics.
   final StudioViewModel viewModel;
@@ -51,11 +55,16 @@ final class CodeEditorPane extends StatefulWidget {
 
 final class _CodeEditorPaneState extends State<CodeEditorPane>
     with SingleTickerProviderStateMixin {
-  late final _SyntaxTextController _controller;
+  static const _completionEngine = CompletionEngine();
+
+  late final _HsmSyntaxTextController _controller;
   late final FocusNode _focusNode;
   late final ScrollController _verticalScroll;
   late final ScrollController _horizontalScroll;
+  late final ScrollController _popupScroll;
   late final AnimationController _jumpFadeController;
+  final OverlayPortalController _completionOverlay = OverlayPortalController();
+  final LayerLink _editorLayerLink = LayerLink();
 
   late int _syncedVersion;
   int _handledJumpSeq = 0;
@@ -63,33 +72,33 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
   int? _jumpEndLine;
   double _charWidth = 7.8;
   bool _suppressCaretReport = false;
+  Size _editorAreaSize = Size.zero;
+  String _lastControllerText = '';
+
+  HsmDocument? _cachedCatalogDoc;
+  CompletionCatalog _catalog = CompletionCatalog.empty;
+  CompletionResult _completion = CompletionResult.empty;
+  int _selectedCompletion = 0;
 
   @override
   void initState() {
     super.initState();
     _syncedVersion = widget.viewModel.editorSyncVersion;
-    _controller = _SyntaxTextController(
-      text: widget.viewModel.yamlSource,
-      highlighter: StudioHighlighter.cached,
-    );
-    _focusNode = FocusNode(onKeyEvent: _handleKeyEvent);
+    _controller = _HsmSyntaxTextController(text: widget.viewModel.yamlSource);
+    _lastControllerText = widget.viewModel.yamlSource;
+    _focusNode = FocusNode(onKeyEvent: _handleKeyEvent)
+      ..addListener(_onFocusChanged);
     _verticalScroll = ScrollController();
     _horizontalScroll = ScrollController();
+    _popupScroll = ScrollController();
     _jumpFadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
     _charWidth = _measureMonoCharWidth();
+    _refreshCatalog();
     _controller.addListener(_onControllerChanged);
     widget.viewModel.addListener(_onViewModelChanged);
-    unawaited(_initHighlighter());
-  }
-
-  Future<void> _initHighlighter() async {
-    final loaded = await StudioHighlighter.ensureYamlLoaded();
-    if (mounted && loaded != null && !identical(_controller.highlighter, loaded)) {
-      _controller.highlighter = loaded;
-    }
   }
 
   @override
@@ -99,6 +108,8 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
       oldWidget.viewModel.removeListener(_onViewModelChanged);
       widget.viewModel.addListener(_onViewModelChanged);
       _syncedVersion = widget.viewModel.editorSyncVersion;
+      _refreshCatalog();
+      _closeCompletions();
       _syncControllerText(widget.viewModel.yamlSource);
     }
   }
@@ -107,37 +118,66 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
     _controller.removeListener(_onControllerChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _controller.dispose();
     _focusNode.dispose();
     _verticalScroll.dispose();
     _horizontalScroll.dispose();
+    _popupScroll.dispose();
     _jumpFadeController.dispose();
     super.dispose();
   }
 
+  void _refreshCatalog() {
+    final doc = widget.viewModel.lastValidDocument;
+    if (identical(doc, _cachedCatalogDoc)) return;
+    _cachedCatalogDoc = doc;
+    _catalog = CompletionCatalog.fromDocument(doc);
+  }
+
+  void _onFocusChanged() {
+    if (!_focusNode.hasFocus) {
+      _closeCompletions();
+    }
+  }
+
   void _onControllerChanged() {
     if (_suppressCaretReport) return;
+    final text = _controller.text;
+    final textUnchanged = text == _lastControllerText;
+    _lastControllerText = text;
     final sel = _controller.selection;
     if (!sel.isValid) return;
-    final offset = sel.baseOffset.clamp(0, _controller.text.length);
-    final line = _lineIndexAtOffset(_controller.text, offset);
+    final offset = sel.baseOffset.clamp(0, text.length);
+    final line = _lineIndexAtOffset(text, offset);
     widget.viewModel.updateCaretOffset(offset, line: line);
+    if (textUnchanged && _completionOverlay.isShowing) {
+      final outsideRange =
+          !sel.isCollapsed ||
+          offset < _completion.replaceStart ||
+          offset > _completion.replaceEnd;
+      if (outsideRange) _closeCompletions();
+    }
   }
 
   void _onViewModelChanged() {
+    _refreshCatalog();
     if (widget.viewModel.editorSyncVersion != _syncedVersion) {
       _syncedVersion = widget.viewModel.editorSyncVersion;
+      _closeCompletions();
       _syncControllerText(widget.viewModel.yamlSource);
     }
     final jump = widget.viewModel.pendingJump;
     if (jump != null && jump.sequence != _handledJumpSeq) {
       _handledJumpSeq = jump.sequence;
+      _closeCompletions();
       _performJump(jump);
     }
   }
 
   void _syncControllerText(String nextText) {
     _suppressCaretReport = true;
+    _lastControllerText = nextText;
     _controller.value = TextEditingValue(text: nextText);
     _suppressCaretReport = false;
   }
@@ -170,14 +210,85 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
     }
   }
 
+  void _onTextEdited(String text) {
+    widget.viewModel.updateYaml(text);
+    _refreshCatalog();
+    _refreshCompletions(explicit: false);
+  }
+
+  void _refreshCompletions({required bool explicit}) {
+    final sel = _controller.selection;
+    if (!sel.isValid || !sel.isCollapsed) {
+      _closeCompletions();
+      return;
+    }
+    final result = _completionEngine.complete(
+      text: _controller.text,
+      caretOffset: sel.baseOffset,
+      catalog: _catalog,
+    );
+    final redundantExact =
+        !explicit &&
+        result.items.length == 1 &&
+        result.items.single.label == result.prefix;
+    if (!result.isNotEmpty || redundantExact) {
+      _closeCompletions();
+      return;
+    }
+    setState(() {
+      _completion = result;
+      _selectedCompletion = 0;
+    });
+    if (!_completionOverlay.isShowing) {
+      _completionOverlay.show();
+    }
+  }
+
+  void _closeCompletions() {
+    if (_completionOverlay.isShowing) {
+      _completionOverlay.hide();
+    }
+    if (_completion.isNotEmpty) {
+      setState(() {
+        _completion = CompletionResult.empty;
+        _selectedCompletion = 0;
+      });
+    }
+  }
+
+  void _commitCompletion(int index) {
+    if (index < 0 || index >= _completion.items.length) return;
+    final item = _completion.items[index];
+    final text = _controller.text;
+    final start = _completion.replaceStart.clamp(0, text.length);
+    final end = _completion.replaceEnd.clamp(start, text.length);
+    final nextText = text.replaceRange(start, end, item.insertText);
+    final nextOffset = start + item.insertText.length;
+
+    _closeCompletions();
+    _commitEdit(nextText, TextSelection.collapsed(offset: nextOffset));
+    _focusNode.requestFocus();
+    if (item.kind == .propertyKey) {
+      _refreshCompletions(explicit: true);
+    }
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if (HardwareKeyboard.instance.isControlPressed &&
+        key == LogicalKeyboardKey.space) {
+      _refreshCompletions(explicit: true);
+      return KeyEventResult.handled;
+    }
+    if (_completionOverlay.isShowing && _completion.isNotEmpty) {
+      final handled = _handleCompletionKey(key);
+      if (handled != null) return handled;
+    }
     if (key == LogicalKeyboardKey.tab) {
-      final isShift = HardwareKeyboard.instance.isShiftPressed;
-      _applyIndent(outdent: isShift);
+      _applyIndent(outdent: HardwareKeyboard.instance.isShiftPressed);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
@@ -186,6 +297,48 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  KeyEventResult? _handleCompletionKey(LogicalKeyboardKey key) {
+    final count = _completion.items.length;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      final next = (_selectedCompletion + 1) % count;
+      setState(() => _selectedCompletion = next);
+      _scrollPopupTo(next);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      final next = (_selectedCompletion - 1 + count) % count;
+      setState(() => _selectedCompletion = next);
+      _scrollPopupTo(next);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _commitCompletion(_selectedCompletion);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _closeCompletions();
+      return KeyEventResult.handled;
+    }
+    return null;
+  }
+
+  void _scrollPopupTo(int index) {
+    if (!_popupScroll.hasClients) return;
+    final itemTop = index * _kPopupRowHeight;
+    final itemBottom = itemTop + _kPopupRowHeight;
+    final viewport = _popupScroll.position.viewportDimension;
+    final cur = _popupScroll.offset;
+    if (itemTop < cur) {
+      _popupScroll.jumpTo(itemTop);
+    } else if (itemBottom > cur + viewport) {
+      _popupScroll.jumpTo(
+        (itemBottom - viewport).clamp(0.0, _popupScroll.position.maxScrollExtent),
+      );
+    }
   }
 
   void _applyIndent({required bool outdent}) {
@@ -202,32 +355,35 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
 
     final lineStart = _lineStartOffset(text, sel.start);
     final lineEnd = _lineEndOffset(text, sel.end);
-    final block = text.substring(lineStart, lineEnd);
-    final lines = block.split('\n');
-    final updated = <String>[];
-    var delta = 0;
+    final lines = text.substring(lineStart, lineEnd).split('\n');
+    final (updated, delta) = _indentLines(lines, outdent: outdent);
 
-    for (final line in lines) {
-      if (outdent) {
-        if (line.startsWith('  ')) {
-          updated.add(line.substring(2));
-          delta -= 2;
-        } else if (line.startsWith(' ')) {
-          updated.add(line.substring(1));
-          delta -= 1;
-        } else {
-          updated.add(line);
-        }
-      } else {
-        updated.add('  $line');
-        delta += 2;
-      }
-    }
-
-    final replaced = updated.join('\n');
-    final nextText = text.replaceRange(lineStart, lineEnd, replaced);
+    final nextText = text.replaceRange(lineStart, lineEnd, updated.join('\n'));
     final nextOffset = (sel.end + delta).clamp(lineStart, nextText.length);
     _commitEdit(nextText, TextSelection.collapsed(offset: nextOffset));
+  }
+
+  (List<String>, int) _indentLines(
+    List<String> lines, {
+    required bool outdent,
+  }) {
+    final updated = <String>[];
+    var delta = 0;
+    for (final line in lines) {
+      if (!outdent) {
+        updated.add('  $line');
+        delta += 2;
+      } else if (line.startsWith('  ')) {
+        updated.add(line.substring(2));
+        delta -= 2;
+      } else if (line.startsWith(' ')) {
+        updated.add(line.substring(1));
+        delta -= 1;
+      } else {
+        updated.add(line);
+      }
+    }
+    return (updated, delta);
   }
 
   void _applySmartEnter() {
@@ -250,6 +406,7 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
       selection: nextSelection,
     );
     widget.viewModel.updateYaml(nextText);
+    _refreshCatalog();
   }
 
   @override
@@ -264,9 +421,16 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
         children: [
           _EditorTopStrip(viewModel: widget.viewModel),
           Expanded(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([widget.viewModel, _controller]),
-              builder: (context, _) => _buildEditorBody(),
+            child: OverlayPortal(
+              controller: _completionOverlay,
+              overlayChildBuilder: _buildCompletionOverlay,
+              child: CompositedTransformTarget(
+                link: _editorLayerLink,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([widget.viewModel, _controller]),
+                  builder: (context, _) => _buildEditorBody(),
+                ),
+              ),
             ),
           ),
           ListenableBuilder(
@@ -278,6 +442,62 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
         ],
       ),
     );
+  }
+
+  Widget _buildCompletionOverlay(BuildContext context) {
+    if (!_completion.isNotEmpty) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: Listenable.merge([_verticalScroll, _horizontalScroll]),
+      builder: (context, _) {
+        final (popupX, popupY, popupH) = _computePopupGeometry();
+        return Positioned(
+          left: 0,
+          top: 0,
+          child: CompositedTransformFollower(
+            link: _editorLayerLink,
+            offset: Offset(popupX, popupY),
+            showWhenUnlinked: false,
+            child: TextFieldTapRegion(
+              child: _CompletionPopupMenu(
+                items: _completion.items,
+                selectedIndex: _selectedCompletion,
+                maxHeight: popupH,
+                scrollController: _popupScroll,
+                onSelect: _commitCompletion,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  (double x, double y, double height) _computePopupGeometry() {
+    final text = _controller.text;
+    final sel = _controller.selection;
+    final offset = sel.isValid ? sel.baseOffset.clamp(0, text.length) : 0;
+    final line = _lineIndexAtOffset(text, offset);
+    final col = offset - _lineStartOffset(text, offset);
+
+    final vScroll = _verticalScroll.hasClients ? _verticalScroll.offset : 0.0;
+    final hScroll = _horizontalScroll.hasClients ? _horizontalScroll.offset : 0.0;
+    final caretX = _kGutterWidth + _kLeftTextPad + col * _charWidth - hScroll;
+    final caretY = _kTopPad + line * kEditorLineHeight - vScroll;
+
+    final visibleRows = math.min(7, _completion.items.length);
+    final popupH = visibleRows * _kPopupRowHeight + 8.0;
+    final areaW = _editorAreaSize.width > 0 ? _editorAreaSize.width : 420.0;
+    final areaH = _editorAreaSize.height > 0 ? _editorAreaSize.height : 500.0;
+
+    final maxX = math.max(4.0, areaW - _kPopupWidth - 4.0);
+    final x = math.min(maxX, math.max(4.0, caretX));
+    final belowY = caretY + kEditorLineHeight + 2.0;
+    final flipsAbove = belowY + popupH > areaH - 6.0 && caretY > popupH + 8.0;
+    final maxY = math.max(4.0, areaH - popupH - 4.0);
+    final y = flipsAbove
+        ? math.max(4.0, caretY - popupH - 2.0)
+        : math.min(maxY, math.max(4.0, belowY));
+    return (x, y, popupH);
   }
 
   Widget _buildEditorBody() {
@@ -297,6 +517,7 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        _editorAreaSize = constraints.biggest;
         final codeViewportW = math.max(120.0, constraints.maxWidth - _kGutterWidth);
         final contentW = math.max(
           codeViewportW,
@@ -378,7 +599,7 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
                             cursorColor: const Color(0xFF56D4C0),
                             style: _kEditorTextStyle,
                             strutStyle: _kEditorStrut,
-                            onChanged: widget.viewModel.updateYaml,
+                            onChanged: _onTextEdited,
                             decoration: const InputDecoration.collapsed(
                               hintText: 'machine: MyStateMachine',
                               hintStyle: TextStyle(color: Color(0xFF5B6370)),
@@ -435,37 +656,151 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
   }
 }
 
-final class _SyntaxTextController extends TextEditingController {
-  Highlighter? _highlighter;
+final class _HsmSyntaxTextController extends TextEditingController {
+  static const _highlighter = HsmYamlHighlighter();
 
-  _SyntaxTextController({super.text, Highlighter? highlighter})
-    : _highlighter = highlighter;
-
-  Highlighter? get highlighter => _highlighter;
-
-  set highlighter(Highlighter? next) {
-    if (identical(_highlighter, next)) return;
-    _highlighter = next;
-    notifyListeners();
-  }
+  _HsmSyntaxTextController({super.text});
 
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
     TextStyle? style,
     required bool withComposing,
-  }) {
-    final active = _highlighter;
-    if (active == null || text.isEmpty) {
-      return TextSpan(text: text, style: style);
-    }
-    try {
-      final highlighted = active.highlight(text);
-      return TextSpan(style: style, children: [highlighted]);
-    } on Object {
-      return TextSpan(text: text, style: style);
-    }
+  }) => _highlighter.highlight(text, baseStyle: style);
+}
+
+final class _CompletionPopupMenu extends StatelessWidget {
+  final List<CompletionItem> items;
+  final int selectedIndex;
+  final double maxHeight;
+  final ScrollController scrollController;
+  final ValueChanged<int> onSelect;
+
+  const _CompletionPopupMenu({
+    required this.items,
+    required this.selectedIndex,
+    required this.maxHeight,
+    required this.scrollController,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        key: const Key('hsm_autocomplete_popup'),
+        width: _kPopupWidth,
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1F232A),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: const Color(0xFF3A4250)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x99000000),
+              blurRadius: 14,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ListView.builder(
+          controller: scrollController,
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
+          itemCount: items.length,
+          itemBuilder: (context, index) => _CompletionPopupRow(
+            item: items[index],
+            selected: index == selectedIndex,
+            onTap: () => onSelect(index),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+final class _CompletionPopupRow extends StatelessWidget {
+  final CompletionItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _CompletionPopupRow({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeColor = _badgeColor(item.kind);
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: _kPopupRowHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF2B3C4E) : null,
+          border: selected
+              ? const Border(
+                  left: BorderSide(color: Color(0xFF56D4C0), width: 2.5),
+                )
+              : const Border(
+                  left: BorderSide(color: Colors.transparent, width: 2.5),
+                ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                item.label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'HsmMono',
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  color: selected
+                      ? const Color(0xFFF4F7FA)
+                      : const Color(0xFFD6DCE6),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: badgeColor.withValues(alpha: 0.45),
+                  width: 0.8,
+                ),
+              ),
+              child: Text(
+                item.badge,
+                style: TextStyle(
+                  fontFamily: 'HsmMono',
+                  fontSize: 9.8,
+                  color: badgeColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _badgeColor(CompletionKind kind) => switch (kind) {
+    .state => HsmSyntaxPalette.guardValue,
+    .port => HsmSyntaxPalette.portValue,
+    .guard => HsmSyntaxPalette.guardValue,
+    .action => HsmSyntaxPalette.actionValue,
+    .event => HsmSyntaxPalette.structuralKey,
+    .enumLiteral => HsmSyntaxPalette.enumValue,
+    .propertyKey => HsmSyntaxPalette.propertyKey,
+  };
 }
 
 final class _EditorTopStrip extends StatelessWidget {
@@ -633,14 +968,12 @@ final class _EditorUnderlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Subtle active caret line tint.
     final activeY = _kTopPad + activeLine * kEditorLineHeight;
     canvas.drawRect(
       Rect.fromLTWH(0, activeY, size.width, kEditorLineHeight),
       Paint()..color = const Color(0xFF232830),
     );
 
-    // 2. Animated 900ms jump-to-line highlight-fade band.
     if (jumpStartLine != null && jumpEndLine != null && jumpProgress < 1.0) {
       final alpha = (1.0 - jumpProgress) * 0.28;
       final top = _kTopPad + jumpStartLine! * kEditorLineHeight;
@@ -651,7 +984,6 @@ final class _EditorUnderlayPainter extends CustomPainter {
       );
     }
 
-    // 3. Red (error) and amber (warning) squiggly underlines on exact tokens.
     for (final diag in diagnostics) {
       if (diag.line < 0 || diag.line >= lines.length) continue;
       final lineText = lines[diag.line];

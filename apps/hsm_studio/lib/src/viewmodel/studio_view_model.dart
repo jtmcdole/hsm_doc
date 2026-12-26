@@ -131,6 +131,10 @@ final class StudioViewModel extends ChangeNotifier {
   /// Latest valid positioned scene, retained across error-level edits.
   PositionedScene? get scene => _scene;
 
+  /// Latest valid parsed [HsmDocument], retained across incomplete edits to
+  /// power context-aware auto-complete.
+  HsmDocument? get lastValidDocument => _document;
+
   /// Current 1:1 YAML source span index.
   SourceSpanIndex get spanIndex => _spanIndex;
 
