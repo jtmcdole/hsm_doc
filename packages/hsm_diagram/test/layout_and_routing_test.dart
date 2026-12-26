@@ -398,6 +398,59 @@ void main() {
       expect(denseScene.cards, hasLength(6));
       expect(denseScene.wires.length, greaterThan(15));
     });
+
+    test('enforces strict West-in / East-out container wall crossings in TB ForkAndJoin', () {
+      final yaml = File('test/goldens/13_fork_and_join_tb.hsm.yaml').readAsStringSync();
+      final scene = const SceneLayouter().layout(parseHsmYaml(yaml));
+      final cards = {for (final c in scene.cards) c.id: c};
+      final processing = cards['processing']!.rect;
+      final topEdge = Rect2D(
+        left: processing.left + 2,
+        top: processing.top - 1,
+        width: processing.width - 4,
+        height: 2,
+      );
+      final bottomEdge = Rect2D(
+        left: processing.left + 2,
+        top: processing.bottom - 1,
+        width: processing.width - 4,
+        height: 2,
+      );
+
+      final exitingWires = [
+        for (final w in scene.wires)
+          if ((_ownerOf(scene, w.fromSocketId) == 'compileArtifact' ||
+                  _ownerOf(scene, w.fromSocketId) == 'signArtifact') &&
+              _ownerOf(scene, w.toSocketId) == 'syncBarrier')
+            w,
+      ];
+      expect(exitingWires, hasLength(2));
+      for (final wire in exitingWires) {
+        for (final seg in wire.segments) {
+          expect(seg.intersectsRect(topEdge), isFalse);
+          expect(seg.intersectsRect(bottomEdge), isFalse);
+        }
+        // First horizontal run exits strictly past processing.right before turning.
+        expect(wire.segments.first.p3.x, greaterThan(processing.right));
+      }
+
+      final enteringWires = [
+        for (final w in scene.wires)
+          if (_ownerOf(scene, w.fromSocketId) == 'splitWork' &&
+              (_ownerOf(scene, w.toSocketId) == 'compileArtifact' ||
+                  _ownerOf(scene, w.toSocketId) == 'signArtifact'))
+            w,
+      ];
+      expect(enteringWires, hasLength(2));
+      for (final wire in enteringWires) {
+        for (final seg in wire.segments) {
+          expect(seg.intersectsRect(topEdge), isFalse);
+          expect(seg.intersectsRect(bottomEdge), isFalse);
+        }
+        // Final horizontal run enters across processing.left straight into child.
+        expect(wire.segments.last.p0.x, lessThan(processing.left));
+      }
+    });
   });
 
   group('Geometry and Palette primitives', () {

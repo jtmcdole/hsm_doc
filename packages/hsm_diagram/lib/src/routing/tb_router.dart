@@ -143,6 +143,7 @@ final class TbWireRouter {
   final LayoutMetrics metrics;
 
   static const _corridorPad = 24.0;
+  static const _containerCrossStub = 28.0;
   static const _westPinClearance = 36.0;
   static const _historyLeftEdgeInset = 9.5;
   static const _baseChannelHeight = 40.0;
@@ -192,6 +193,7 @@ final class TbWireRouter {
     ) = _assignHorizontalChannels(
       requests: requests,
       routes: routes,
+      obstacles: obstacles,
       rowCount: rowCount,
       eastXById: eastXById,
       westXById: westXById,
@@ -308,6 +310,7 @@ final class TbWireRouter {
       plan: plan,
       requests: requests,
       contentRight: contentRight,
+      obstacles: obstacles,
     );
     final slotTargets = _assignTbIntakeSlots(
       requests: requests,
@@ -379,7 +382,41 @@ final class TbWireRouter {
       if (obs.cardId == req.fromCardId || obs.cardId == req.toCardId) continue;
       if (curve.intersectsRect(obs.rect.inflate(6))) return false;
     }
-    return true;
+    return !_piercesContainerTopOrBottom(curve, req, obstacles);
+  }
+
+  bool _piercesContainerTopOrBottom(
+    CubicSegment curve,
+    RouteRequest req,
+    List<RouteObstacle> obstacles,
+  ) {
+    for (final obs in obstacles) {
+      if (obs.cardId == req.fromCardId && req.fromPos.x < obs.rect.right - 4) {
+        if (_curveHitsHorizontalSpan(curve, req.fromPos.x, obs.rect.right, obs.rect.top) ||
+            _curveHitsHorizontalSpan(curve, req.fromPos.x, obs.rect.right, obs.rect.bottom)) {
+          return true;
+        }
+      }
+      if (obs.cardId == req.toCardId && req.toPos.x > obs.rect.left + 4) {
+        if (_curveHitsHorizontalSpan(curve, obs.rect.left, req.toPos.x, obs.rect.top) ||
+            _curveHitsHorizontalSpan(curve, obs.rect.left, req.toPos.x, obs.rect.bottom)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  bool _curveHitsHorizontalSpan(
+    CubicSegment curve,
+    double x0,
+    double x1,
+    double y,
+  ) {
+    final width = math.max(1.0, x1 - x0);
+    return curve.intersectsRect(
+      Rect2D(left: x0, top: y - 1.5, width: width, height: 3.0),
+    );
   }
 
   _CaseCCandidate _buildCaseCCandidate({
@@ -539,7 +576,11 @@ final class TbWireRouter {
     required double contentRight,
   }) {
     final sorted = [...candidates]..sort((a, b) => a.vSpan.compareTo(b.vSpan));
-    final eastPlaced = <_PlacedVertTrack>[];
+    final eastPlaced = _seedExitingEastTracks(
+      requests: requests,
+      routes: routes,
+      obstacles: obstacles,
+    );
     final westPlaced = _seedPenetratingWestTracks(
       requests: requests,
       routes: routes,
@@ -611,6 +652,42 @@ final class TbWireRouter {
     return x;
   }
 
+  bool _usesSideDeparture(_TbRoutePlan? route) =>
+      route != null &&
+      route.kind != .direct &&
+      !(route.kind == .eastCorridor && !route.needsBottomExit);
+
+  bool _usesTopApproach(_TbRoutePlan? route) =>
+      route != null &&
+      route.kind != .direct &&
+      !(route.kind == .westCorridor && !route.needsTopEntry);
+
+  List<_PlacedVertTrack> _seedExitingEastTracks({
+    required List<RouteRequest> requests,
+    required Map<String, _TbRoutePlan> routes,
+    required List<RouteObstacle> obstacles,
+  }) {
+    final obsById = {for (final o in obstacles) o.cardId: o};
+    final countByCard = <String, int>{};
+    for (final req in requests) {
+      if (!_usesSideDeparture(routes[req.id])) continue;
+      final obs = obsById[req.fromCardId];
+      if (obs != null && req.fromPos.x < obs.rect.right - 4.0) {
+        countByCard[req.fromCardId] = (countByCard[req.fromCardId] ?? 0) + 1;
+      }
+    }
+    final seeded = <_PlacedVertTrack>[];
+    for (final MapEntry(key: cardId, value: count) in countByCard.entries) {
+      final obs = obsById[cardId]!;
+      for (var i = 0; i < count; i++) {
+        final laneX =
+            obs.rect.right + _containerCrossStub + i * metrics.trackSpacing;
+        seeded.add(_PlacedVertTrack(laneX, obs.rect.top, obs.rect.bottom + 16));
+      }
+    }
+    return seeded;
+  }
+
   List<_PlacedVertTrack> _seedPenetratingWestTracks({
     required List<RouteRequest> requests,
     required Map<String, _TbRoutePlan> routes,
@@ -619,7 +696,7 @@ final class TbWireRouter {
     final obsById = {for (final o in obstacles) o.cardId: o};
     final countByCard = <String, int>{};
     for (final req in requests) {
-      if (routes[req.id]?.kind != .zChannel) continue;
+      if (!_usesTopApproach(routes[req.id])) continue;
       final obs = obsById[req.toCardId];
       if (obs != null && req.toPos.x > obs.rect.left + 4.0) {
         countByCard[req.toCardId] = (countByCard[req.toCardId] ?? 0) + 1;
@@ -629,7 +706,8 @@ final class TbWireRouter {
     for (final MapEntry(key: cardId, value: count) in countByCard.entries) {
       final obs = obsById[cardId]!;
       for (var i = 0; i < count; i++) {
-        final laneX = obs.rect.left - 22.0 - i * metrics.trackSpacing;
+        final laneX =
+            obs.rect.left - _containerCrossStub - i * metrics.trackSpacing;
         seeded.add(_PlacedVertTrack(laneX, obs.rect.top - 16, obs.rect.bottom));
       }
     }
@@ -679,10 +757,12 @@ final class TbWireRouter {
   _assignHorizontalChannels({
     required List<RouteRequest> requests,
     required Map<String, _TbRoutePlan> routes,
+    required List<RouteObstacle> obstacles,
     required int rowCount,
     required Map<String, double> eastXById,
     required Map<String, double> westXById,
   }) {
+    final obsById = {for (final o in obstacles) o.cardId: o};
     final itemsByChannel = [
       for (var ch = 0; ch <= rowCount; ch++) <_ChannelItem>[],
     ];
@@ -692,6 +772,7 @@ final class TbWireRouter {
       _addChannelItemsForRoute(
         req: req,
         route: route,
+        obsById: obsById,
         eastXById: eastXById,
         westXById: westXById,
         itemsByChannel: itemsByChannel,
@@ -734,16 +815,26 @@ final class TbWireRouter {
   void _addChannelItemsForRoute({
     required RouteRequest req,
     required _TbRoutePlan route,
+    required Map<String, RouteObstacle> obsById,
     required Map<String, double> eastXById,
     required Map<String, double> westXById,
     required List<List<_ChannelItem>> itemsByChannel,
   }) {
     final hasLabel = req.labelText != null && req.labelText!.trim().isNotEmpty;
+    final fromObs = obsById[req.fromCardId];
+    final toObs = obsById[req.toCardId];
+    final fromAnchorX = fromObs != null
+        ? math.max(req.fromPos.x, fromObs.rect.right)
+        : req.fromPos.x;
+    final toAnchorX = toObs != null
+        ? math.min(req.toPos.x, toObs.rect.left)
+        : req.toPos.x;
+
     if (route.srcChannel case final srcCh?) {
-      final xA = req.fromPos.x + _corridorPad;
+      final xA = fromAnchorX + _corridorPad;
       final xB = route.kind == .westCorridor
-          ? (westXById[req.id] ?? req.toPos.x - _westPinClearance)
-          : (eastXById[req.id] ?? req.fromPos.x + _corridorPad);
+          ? (westXById[req.id] ?? toAnchorX - _westPinClearance)
+          : (eastXById[req.id] ?? fromAnchorX + _corridorPad);
       itemsByChannel[srcCh].add(
         _ChannelItem(
           key: '${req.id}:src',
@@ -757,11 +848,11 @@ final class TbWireRouter {
     }
     if (route.dstChannel case final dstCh?) {
       final xA = route.kind == .eastCorridor
-          ? (eastXById[req.id] ?? req.fromPos.x + _corridorPad)
+          ? (eastXById[req.id] ?? fromAnchorX + _corridorPad)
           : (route.kind == .westCorridor
-                ? (westXById[req.id] ?? req.toPos.x - _westPinClearance)
-                : req.fromPos.x + _corridorPad);
-      final xB = req.toPos.x - _corridorPad;
+                ? (westXById[req.id] ?? toAnchorX - _westPinClearance)
+                : fromAnchorX + _corridorPad);
+      final xB = toAnchorX - _corridorPad;
       itemsByChannel[dstCh].add(
         _ChannelItem(
           key: '${req.id}:dst',
@@ -835,6 +926,13 @@ final class TbWireRouter {
     for (final x in eastXById.values) {
       rightExtra = math.max(rightExtra, x - contentRight + 20.0);
     }
+    for (final track in _seedExitingEastTracks(
+      requests: requests,
+      routes: routes,
+      obstacles: obstacles,
+    )) {
+      rightExtra = math.max(rightExtra, track.x - contentRight + 20.0);
+    }
     return (leftExtra, rightExtra);
   }
 
@@ -842,7 +940,9 @@ final class TbWireRouter {
     required TbCorridorPlan plan,
     required List<RouteRequest> requests,
     required double contentRight,
+    required List<RouteObstacle> obstacles,
   }) {
+    final obsById = {for (final o in obstacles) o.cardId: o};
     final byCard = <String, List<RouteRequest>>{};
     final out = <String, double>{};
     for (final req in requests) {
@@ -854,12 +954,18 @@ final class TbWireRouter {
       }
       (byCard[req.fromCardId] ??= []).add(req);
     }
-    for (final list in byCard.values) {
+    for (final MapEntry(key: cardId, value: list) in byCard.entries) {
+      final obs = obsById[cardId];
       // Lower East sockets peel off innermost (closest to card) to avoid
       // crossing higher East sockets wrapping down on the outside.
       list.sort((a, b) => b.fromPos.y.compareTo(a.fromPos.y));
       for (var i = 0; i < list.length; i++) {
-        out[list[i].id] = list[i].fromPos.x + 20.0 + i * metrics.trackSpacing;
+        final req = list[i];
+        final exitsContainer =
+            obs != null && req.fromPos.x < obs.rect.right - 4.0;
+        final anchorX = exitsContainer ? obs.rect.right : req.fromPos.x;
+        final baseOffset = exitsContainer ? _containerCrossStub : 20.0;
+        out[req.id] = anchorX + baseOffset + i * metrics.trackSpacing;
       }
     }
     return out;
@@ -934,7 +1040,7 @@ final class TbWireRouter {
     if (penetratesContainer) {
       return socketsById.containsKey('initPin:$cardId')
           ? _westPinClearance
-          : 22.0;
+          : _containerCrossStub;
     }
     final sockOwner = socketsById[req.toSocketId]?.ownerCardId;
     final hasPin =
