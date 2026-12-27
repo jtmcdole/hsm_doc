@@ -4,6 +4,8 @@ library;
 
 export 'src/blueprint_compiler.dart'
     show CompiledHsmBlueprint, HsmBlueprintCompiler, parseHsmDuration;
+export 'src/dart_codegen.dart'
+    show HsmDartCodegen, HsmDartCodegenExtension, HsmDartCodegenOptions;
 export 'src/exporter.dart'
     show
         BlueprintExportOptions,

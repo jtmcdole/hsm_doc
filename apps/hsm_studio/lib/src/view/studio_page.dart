@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
 import 'code_editor_pane.dart';
+import 'dart_roundtrip_dialogs.dart';
 import 'hit_test.dart';
 import 'scene_canvas_view.dart';
 import 'scene_painter.dart';
@@ -15,6 +16,8 @@ import 'scene_painter.dart';
 const double kCompactBreakpoint = 768.0;
 
 enum _MobileOverflowAction {
+  importDart,
+  exportDart,
   shareLink,
   copySvg,
   downloadSvg,
@@ -120,8 +123,28 @@ final class _StudioPageState extends State<StudioPage>
     });
   }
 
+  void _openImportDart() {
+    unawaited(
+      ImportDartDialog.show(context, viewModel: widget.viewModel).then((
+        imported,
+      ) {
+        if (imported && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _fitScene());
+        }
+      }),
+    );
+  }
+
+  void _openExportDart() {
+    unawaited(ExportDartDialog.show(context, viewModel: widget.viewModel));
+  }
+
   void _handleMobileOverflow(_MobileOverflowAction action) {
     switch (action) {
+      case .importDart:
+        _openImportDart();
+      case .exportDart:
+        _openExportDart();
       case .shareLink:
         unawaited(widget.viewModel.copyShareLink());
       case .copySvg:
@@ -203,6 +226,8 @@ final class _StudioPageState extends State<StudioPage>
             onReset100: _resetZoom100,
             onZoomIn: _zoomIn,
             onZoomOut: _zoomOut,
+            onImportDart: _openImportDart,
+            onExportDart: _openExportDart,
           ),
           Expanded(
             child: ListenableBuilder(
@@ -454,6 +479,17 @@ final class _MobileStudioTopBar extends StatelessWidget {
                 ),
                 itemBuilder: (context) => [
                   const PopupMenuItem(
+                    value: .importDart,
+                    child: _OverflowItem(
+                      Icons.file_upload_outlined,
+                      'Import Dart',
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: .exportDart,
+                    child: _OverflowItem(Icons.data_object, 'Export Dart'),
+                  ),
+                  const PopupMenuItem(
                     value: .shareLink,
                     child: _OverflowItem(Icons.link, 'Share Link'),
                   ),
@@ -696,6 +732,8 @@ final class _StudioToolbar extends StatelessWidget {
   final VoidCallback onReset100;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
+  final VoidCallback onImportDart;
+  final VoidCallback onExportDart;
 
   const _StudioToolbar({
     required this.viewModel,
@@ -705,6 +743,8 @@ final class _StudioToolbar extends StatelessWidget {
     required this.onReset100,
     required this.onZoomIn,
     required this.onZoomOut,
+    required this.onImportDart,
+    required this.onExportDart,
   });
 
   @override
@@ -775,36 +815,54 @@ final class _StudioToolbar extends StatelessWidget {
                 const _ToolbarSeparator(),
                 _ToolbarButton(
                   icon: viewModel.showEditor ? Icons.code_off : Icons.code,
-                  label: viewModel.showEditor ? 'Hide YAML' : 'YAML',
+                  label: 'YAML',
+                  tooltip: viewModel.showEditor
+                      ? 'Hide YAML Editor'
+                      : 'Show YAML Editor',
                   onPressed: viewModel.toggleEditor,
                 ),
-                const SizedBox(width: 6),
-                _ToolbarButton(
+                const SizedBox(width: 4),
+                _ToolbarIconButton(
                   icon: viewModel.showGrid ? Icons.grid_on : Icons.grid_off,
-                  label: 'Grid',
+                  tooltip: viewModel.showGrid ? 'Hide Grid' : 'Show Grid',
                   onPressed: viewModel.toggleGrid,
+                ),
+                const _ToolbarSeparator(),
+                _ToolbarButton(
+                  key: const Key('hsm_import_dart'),
+                  icon: Icons.file_upload_outlined,
+                  label: 'Import Dart',
+                  tooltip: 'Compile & Import Dart MachineBlueprint (Wasm)',
+                  onPressed: onImportDart,
+                ),
+                const SizedBox(width: 4),
+                _ToolbarButton(
+                  key: const Key('hsm_export_dart'),
+                  icon: Icons.data_object,
+                  label: 'Export Dart',
+                  tooltip: 'Generate HSM 4.0 Dart Blueprint Skeleton',
+                  onPressed: onExportDart,
                 ),
                 const _ToolbarSeparator(),
                 _ToolbarButton(
                   key: const Key('hsm_copy_share_link'),
                   icon: Icons.link,
-                  label: 'Share Link',
+                  label: 'Share',
                   tooltip: 'Copy Share Link',
                   onPressed: () {
                     unawaited(viewModel.copyShareLink());
                   },
                 ),
-                const SizedBox(width: 5),
-                _ToolbarButton(
+                const SizedBox(width: 4),
+                _ToolbarIconButton(
                   key: const Key('hsm_copy_svg'),
                   icon: Icons.copy_outlined,
-                  label: 'Copy SVG',
                   tooltip: 'Copy SVG',
                   onPressed: () {
                     unawaited(viewModel.copySvg());
                   },
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 _ToolbarButton(
                   key: const Key('hsm_download_svg'),
                   icon: Icons.download_outlined,
@@ -815,7 +873,7 @@ final class _StudioToolbar extends StatelessWidget {
                     unawaited(viewModel.exportSvg());
                   },
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 _ToolbarButton(
                   key: const Key('hsm_download_png'),
                   icon: Icons.image_outlined,
@@ -964,7 +1022,7 @@ final class _ToolbarSeparator extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 1,
     height: 20,
-    margin: const EdgeInsets.symmetric(horizontal: 8),
+    margin: const EdgeInsets.symmetric(horizontal: 5),
     color: const Color(0xFF2D3139),
   );
 }

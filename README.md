@@ -36,5 +36,16 @@ Run tests across all three packages:
 Build the Flutter Web app for static hosting (such as GitHub Pages):
 
 ```sh
+dart run tool/setup_dartpad_assets.dart
 (cd apps/hsm_studio && flutter build web --release)
 ```
+
+### Client-Side Dart Import Assets (`package:dartpad`)
+
+`hsm_studio` executes pasted Dart `MachineBlueprint` snippets completely client-side via the Dart Stable WebAssembly worker (`package:dartpad`). Runtime worker assets are gitignored under `apps/hsm_studio/web/dartpad/` and provisioned deterministically via:
+
+```sh
+dart run tool/setup_dartpad_assets.dart
+```
+
+The tool downloads the Dart Stable `dartpad.zip` bundle from `storage.googleapis.com/dart-archive`, validates its SHA-256 checksum and `version.json`, extracts the console runtime (`worker.wasm`, `worker.js`, `sdk.tar`, `sandbox.js`, `sandbox_runtime.js`, `dart_sdk.js`, `version.json`), and writes `apps/hsm_studio/web/dartpad/manifest.json`. Add `dart run tool/setup_dartpad_assets.dart` before `flutter build web --release` in any GitHub Pages or static hosting deploy workflow (or pass `--mirror-base=<url>` to fetch from a mirror).

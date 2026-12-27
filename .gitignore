@@ -9,3 +9,4 @@ doc/api/
 .vscode/
 .DS_Store
 apps/hsm_studio/build/
+/apps/hsm_studio/web/dartpad/

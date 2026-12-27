@@ -5,9 +5,10 @@ version: 0.1.0
 resolution: workspace
 
 environment:
-  sdk: ^3.10.0
+  sdk: ^3.12.0
 
 dependencies:
+  dartpad: ^0.2.2
   flutter:
     sdk: flutter
   hsm_blueprint_export: ^1.0.0

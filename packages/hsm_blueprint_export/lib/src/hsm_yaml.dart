@@ -48,6 +48,26 @@ final class HsmYamlEncoder<S, E> {
   /// Optional custom formatter for border port enums (defaults to `port.name`).
   final String Function(Enum port)? formatPort;
 
+  /// Optional custom formatter for transition guard closures.
+  ///
+  /// Returning a non-null, non-empty string overrides the default `guard` /
+  /// `guard_N` placeholder label in emitted `.hsm.yaml`.
+  final String? Function(Function guard)? formatGuard;
+
+  /// Optional custom formatter for transition, initial, and history-default
+  /// action closures.
+  ///
+  /// Returning a non-null, non-empty string overrides the default `action` /
+  /// `onInit` / `historyAction` placeholder label in emitted `.hsm.yaml`.
+  final String? Function(Function action)? formatAction;
+
+  /// Optional custom formatter for state lifecycle callbacks (`entry`,
+  /// `doActivity`, `exit`).
+  ///
+  /// Returning a non-null, non-empty string overrides the default `onEnter` /
+  /// `doActivity` / `onExit` placeholder label in emitted `.hsm.yaml`.
+  final String? Function(Function callback)? formatLifecycle;
+
   /// Creates a new [HsmYamlEncoder] with the specified options.
   const HsmYamlEncoder({
     this.direction,
@@ -55,6 +75,9 @@ final class HsmYamlEncoder<S, E> {
     this.formatState,
     this.formatEvent,
     this.formatPort,
+    this.formatGuard,
+    this.formatAction,
+    this.formatLifecycle,
   });
 
   /// Encodes the given [blueprint] into an `.hsm.yaml` DSL string.
@@ -105,8 +128,10 @@ final class HsmYamlEncoder<S, E> {
     if (root.initial case final initialId?) {
       buffer.writeln('initial: ${_yamlScalar(index.stateKey(initialId))}');
     }
-    if (root.initialAction != null) {
-      buffer.writeln('initialAction: onInit');
+    if (root.initialAction case final action?) {
+      buffer.writeln(
+        'initialAction: ${_yamlScalar(_actionLabel(action, fallback: 'onInit'))}',
+      );
     }
     buffer.writeln('states:');
     for (final child in root.children) {
@@ -163,8 +188,10 @@ final class HsmYamlEncoder<S, E> {
     if (node.initial case final init?) {
       buffer.writeln('${body}initial: ${_yamlScalar(index.stateKey(init))}');
     }
-    if (node.initialAction != null) {
-      buffer.writeln('${body}initialAction: onInit');
+    if (node.initialAction case final action?) {
+      buffer.writeln(
+        '${body}initialAction: ${_yamlScalar(_actionLabel(action, fallback: 'onInit'))}',
+      );
     }
     _encodeHistoryDefault(
       'shallowHistoryDefault',
@@ -295,8 +322,8 @@ final class HsmYamlEncoder<S, E> {
             entry: b.entry,
             exit: b.exit,
             owner: b.owner,
-            hasGuard: b.guard != null,
-            hasAction: b.action != null,
+            guard: b.guard,
+            action: b.action,
             kind: b.kind,
             history: b.history,
           ),
@@ -316,8 +343,8 @@ final class HsmYamlEncoder<S, E> {
       entry: def.entry,
       exit: def.exit,
       owner: def.owner,
-      hasGuard: false,
-      hasAction: def.action != null,
+      guard: null,
+      action: def.action,
       kind: def.kind,
       history: def.history,
     );
@@ -342,8 +369,8 @@ final class HsmYamlEncoder<S, E> {
             entry: b.entry,
             exit: b.exit,
             owner: b.owner,
-            hasGuard: b.guard != null,
-            hasAction: b.action != null,
+            guard: b.guard,
+            action: b.action,
             kind: b.kind,
             history: b.history,
           ),
@@ -363,8 +390,8 @@ final class HsmYamlEncoder<S, E> {
         entry: def.entry,
         exit: def.exit,
         owner: def.owner,
-        hasGuard: false,
-        hasAction: def.action != null,
+        guard: null,
+        action: def.action,
         kind: def.kind,
         history: def.history,
       );
@@ -388,8 +415,8 @@ final class HsmYamlEncoder<S, E> {
       final spec = _EdgeSpec<S>(
         target: trans.target,
         entry: trans.entry,
-        hasGuard: false,
-        hasAction: trans.action != null,
+        guard: null,
+        action: trans.action,
         kind: .local,
         history: trans.history,
       );
@@ -414,8 +441,8 @@ final class HsmYamlEncoder<S, E> {
           entry: comp.entry,
           exit: comp.exit,
           owner: comp.owner,
-          hasGuard: comp.guard != null,
-          hasAction: comp.action != null,
+          guard: comp.guard,
+          action: comp.action,
           kind: comp.kind,
           history: comp.history,
         ),
@@ -436,8 +463,8 @@ final class HsmYamlEncoder<S, E> {
         entry: def.entry,
         exit: def.exit,
         owner: def.owner,
-        hasGuard: false,
-        hasAction: def.action != null,
+        guard: null,
+        action: def.action,
         kind: def.kind,
         history: def.history,
       );
@@ -463,7 +490,8 @@ final class HsmYamlEncoder<S, E> {
     final fields = <String>[
       'to: $targetKey',
       if (spec.entry case final e?) 'entry: ${_yamlScalar(_portName(e))}',
-      if (spec.action != null) 'action: historyAction',
+      if (spec.action case final a?)
+        'action: ${_yamlScalar(_actionLabel(a, fallback: 'historyAction'))}',
     ];
     buffer.writeln('$body$fieldName: { ${fields.join(', ')} }');
   }
@@ -476,9 +504,21 @@ final class HsmYamlEncoder<S, E> {
     required String body,
     required StringBuffer buffer,
   }) {
-    if (entry != null) buffer.writeln('${body}entry: onEnter');
-    if (doActivity != null) buffer.writeln('${body}do: doActivity');
-    if (exit != null) buffer.writeln('${body}exit: onExit');
+    if (entry case final fn?) {
+      buffer.writeln(
+        '${body}entry: ${_yamlScalar(_lifecycleLabel(fn, fallback: 'onEnter'))}',
+      );
+    }
+    if (doActivity case final fn?) {
+      buffer.writeln(
+        '${body}do: ${_yamlScalar(_lifecycleLabel(fn, fallback: 'doActivity'))}',
+      );
+    }
+    if (exit case final fn?) {
+      buffer.writeln(
+        '${body}exit: ${_yamlScalar(_lifecycleLabel(fn, fallback: 'onExit'))}',
+      );
+    }
     if (defer.isNotEmpty) {
       final items = [
         for (final event in defer) _yamlScalar(_eventKey(event)),
@@ -511,8 +551,8 @@ final class HsmYamlEncoder<S, E> {
             entry: b.entry,
             exit: b.exit,
             owner: b.owner,
-            hasGuard: b.guard != null,
-            hasAction: b.action != null,
+            guard: b.guard,
+            action: b.action,
             kind: b.kind ?? (isExit ? .external : .local),
             history: b.history,
             explicitBorderKind: b.kind,
@@ -563,8 +603,8 @@ final class HsmYamlEncoder<S, E> {
             entry: b.entry,
             exit: b.exit,
             owner: b.owner,
-            hasGuard: b.guard != null,
-            hasAction: b.action != null,
+            guard: b.guard,
+            action: b.action,
             kind: b.kind,
             history: b.history,
           ),
@@ -597,8 +637,8 @@ final class HsmYamlEncoder<S, E> {
           entry: timer.entry,
           exit: timer.exit,
           owner: timer.owner,
-          hasGuard: timer.guard != null,
-          hasAction: timer.action != null,
+          guard: timer.guard,
+          action: timer.action,
           kind: timer.kind,
           history: timer.history,
         ),
@@ -633,8 +673,8 @@ final class HsmYamlEncoder<S, E> {
           entry: c.entry,
           exit: c.exit,
           owner: c.owner,
-          hasGuard: c.guard != null,
-          hasAction: c.action != null,
+          guard: c.guard,
+          action: c.action,
           kind: c.kind,
           history: c.history,
         ),
@@ -644,7 +684,7 @@ final class HsmYamlEncoder<S, E> {
         sourceId,
         edges.single,
         index,
-        guardLabel: edges.single.hasGuard ? 'guard' : null,
+        guardLabel: _resolveGuardLabel(edges.single, fallback: 'guard'),
       );
       buffer.writeln('${body}completion: $formatted');
       return;
@@ -675,7 +715,7 @@ final class HsmYamlEncoder<S, E> {
         sourceId,
         edges.single,
         index,
-        guardLabel: edges.single.hasGuard ? 'guard' : null,
+        guardLabel: _resolveGuardLabel(edges.single, fallback: 'guard'),
         isEntryPort: isEntryPort,
         isExitPort: isExitPort,
       );
@@ -684,11 +724,12 @@ final class HsmYamlEncoder<S, E> {
     }
 
     buffer.writeln('$indent$entryKey:');
-    final guardCount = _countGuarded(edges);
+    final fallbackCount = _countFallbackGuarded(edges);
     var guardIdx = 0;
     for (final edge in edges) {
+      final custom = _customGuardLabel(edge.guard);
       final guardLabel = edge.hasGuard
-          ? (guardCount > 1 ? 'guard_${++guardIdx}' : 'guard')
+          ? (custom ?? (fallbackCount > 1 ? 'guard_${++guardIdx}' : 'guard'))
           : null;
       final formatted = _formatEdge(
         sourceId,
@@ -714,14 +755,16 @@ final class HsmYamlEncoder<S, E> {
   }) {
     if (rawEdges.isEmpty) return;
     final edges = _orderBranches(rawEdges);
-    final guardCount = _countGuarded(edges);
+    final fallbackCount = _countFallbackGuarded(edges);
     var guardIdx = 0;
     buffer.writeln('$body$fieldName:');
     for (final edge in edges) {
+      final custom = _customGuardLabel(edge.guard);
       final guardLabel = edge.hasGuard
-          ? ((alwaysNumberGuards || guardCount > 1)
-                ? 'guard_${++guardIdx}'
-                : 'guard')
+          ? (custom ??
+                ((alwaysNumberGuards || fallbackCount > 1)
+                    ? 'guard_${++guardIdx}'
+                    : 'guard'))
           : null;
       final formatted = _formatEdge(
         sourceId,
@@ -767,8 +810,9 @@ final class HsmYamlEncoder<S, E> {
 
   String _formatInternalEdge(_EdgeSpec<S> edge, {String? guardLabel}) {
     final fields = <String>[
-      if (guardLabel != null) 'guard: $guardLabel',
-      if (edge.hasAction) 'action: action',
+      if (guardLabel != null) 'guard: ${_yamlScalar(guardLabel)}',
+      if (edge.action case final a?)
+        'action: ${_yamlScalar(_actionLabel(a, fallback: 'action'))}',
     ];
     return fields.isEmpty ? '{}' : '{ ${fields.join(', ')} }';
   }
@@ -795,8 +839,9 @@ final class HsmYamlEncoder<S, E> {
       if (edge.entry case final e?) 'entry: ${_yamlScalar(_portName(e))}',
       if (edge.exit case final x?) 'exit: ${_yamlScalar(_portName(x))}',
       if (ownerToEmit case final o?) 'owner: ${_yamlScalar(index.stateKey(o))}',
-      if (guardLabel != null) 'guard: $guardLabel',
-      if (edge.hasAction) 'action: action',
+      if (guardLabel != null) 'guard: ${_yamlScalar(guardLabel)}',
+      if (edge.action case final a?)
+        'action: ${_yamlScalar(_actionLabel(a, fallback: 'action'))}',
       if (emitKind != null) 'kind: $emitKind',
       if (edge.history != .none) 'history: ${edge.history.name}',
     ];
@@ -851,12 +896,35 @@ final class HsmYamlEncoder<S, E> {
     return [...guarded, ...unguarded];
   }
 
-  int _countGuarded(List<_EdgeSpec<S>> edges) {
+  int _countFallbackGuarded(List<_EdgeSpec<S>> edges) {
     var count = 0;
     for (final edge in edges) {
-      if (edge.hasGuard) count++;
+      if (edge.hasGuard && _customGuardLabel(edge.guard) == null) count++;
     }
     return count;
+  }
+
+  String? _customGuardLabel(Function? guard) {
+    if (guard == null) return null;
+    final label = formatGuard?.call(guard)?.trim();
+    return (label == null || label.isEmpty) ? null : label;
+  }
+
+  String? _resolveGuardLabel(_EdgeSpec<S> edge, {required String fallback}) {
+    if (!edge.hasGuard) return null;
+    return _customGuardLabel(edge.guard) ?? fallback;
+  }
+
+  String _actionLabel(Function action, {required String fallback}) {
+    final custom =
+        formatAction?.call(action)?.trim() ??
+        formatLifecycle?.call(action)?.trim();
+    return (custom != null && custom.isNotEmpty) ? custom : fallback;
+  }
+
+  String _lifecycleLabel(Function callback, {required String fallback}) {
+    final custom = formatLifecycle?.call(callback)?.trim();
+    return (custom != null && custom.isNotEmpty) ? custom : fallback;
   }
 
   bool _isEmptyLeaf(CompositeBlueprint<S, E> node) =>
@@ -913,6 +981,9 @@ extension HsmYamlExtension<S, E> on MachineBlueprint<S, E> {
     String Function(S stateId)? formatState,
     String Function(E event)? formatEvent,
     String Function(Enum port)? formatPort,
+    String? Function(Function guard)? formatGuard,
+    String? Function(Function action)? formatAction,
+    String? Function(Function callback)? formatLifecycle,
   }) {
     return HsmYamlEncoder<S, E>(
       direction: direction,
@@ -920,6 +991,9 @@ extension HsmYamlExtension<S, E> on MachineBlueprint<S, E> {
       formatState: formatState,
       formatEvent: formatEvent,
       formatPort: formatPort,
+      formatGuard: formatGuard,
+      formatAction: formatAction,
+      formatLifecycle: formatLifecycle,
     ).encode(this);
   }
 }
@@ -929,8 +1003,8 @@ final class _EdgeSpec<S> {
   final Enum? entry;
   final Enum? exit;
   final S? owner;
-  final bool hasGuard;
-  final bool hasAction;
+  final Function? guard;
+  final Function? action;
   final TransitionKind kind;
   final HistoryType history;
   final TransitionKind? explicitBorderKind;
@@ -940,13 +1014,15 @@ final class _EdgeSpec<S> {
     this.entry,
     this.exit,
     this.owner,
-    required this.hasGuard,
-    required this.hasAction,
+    required this.guard,
+    required this.action,
     required this.kind,
     required this.history,
     this.explicitBorderKind,
   });
 
+  bool get hasGuard => guard != null;
+  bool get hasAction => action != null;
   bool get isInternal => target == null && entry == null && exit == null;
 }
 

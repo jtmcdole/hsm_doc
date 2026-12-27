@@ -6,9 +6,7 @@ final class MemoryStudioStorage implements StudioStorage {
   String? _hash;
 
   /// Creates a [MemoryStudioStorage] with optional initial [draft] and [hash].
-  MemoryStudioStorage({String? draft, String? hash})
-    : _draft = draft,
-      _hash = hash;
+  MemoryStudioStorage({this._draft, this._hash});
 
   @override
   String? readDraft() => _draft;

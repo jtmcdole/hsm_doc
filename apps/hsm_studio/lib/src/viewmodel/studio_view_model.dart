@@ -6,10 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:hsm_blueprint_export/hsm_blueprint_export.dart';
 import 'package:hsm_diagram/hsm_diagram.dart';
 
+import '../data/dart_blueprint_importer.dart';
 import '../data/export_service.dart';
 import '../data/gzip_codec.dart';
 import '../data/sample_repository.dart';
 import '../data/studio_storage.dart';
+
+/// Factory creating a [DartBlueprintImporter] lazily on first Dart import.
+typedef DartImporterFactory = DartBlueprintImporter Function();
 
 /// Rasterizes a [PositionedScene] into encoded PNG bytes.
 typedef ScenePngRasterizer =
@@ -58,7 +62,10 @@ final class StudioViewModel extends ChangeNotifier {
   final StudioAnalyzer _analyzer;
   final SceneLayouter _layouter;
   final ClipboardWriter _clipboardWriter;
+  final DartImporterFactory _dartImporterFactory;
   final Duration _draftSaveDebounce;
+
+  DartBlueprintImporter? _dartImporter;
 
   late String _activePresetId;
   late String _yamlSource;
@@ -95,20 +102,19 @@ final class StudioViewModel extends ChangeNotifier {
   /// Call [bootstrap] after construction to asynchronously hydrate `#code=`
   /// share hashes or restore saved `localStorage` drafts.
   StudioViewModel({
-    required SampleRepository samples,
-    required FileExportService exportService,
+    required this._samples,
+    required this._exportService,
     StudioStorage? storage,
-    StudioAnalyzer analyzer = const StudioAnalyzer(),
-    SceneLayouter layouter = const SceneLayouter(),
+    this._analyzer = const StudioAnalyzer(),
+    this._layouter = const SceneLayouter(),
     ClipboardWriter? clipboardWriter,
-    Duration draftSaveDebounce = const Duration(milliseconds: 300),
-  }) : _samples = samples,
-       _exportService = exportService,
-       _storage = storage ?? createStudioStorage(),
-       _analyzer = analyzer,
-       _layouter = layouter,
+    this._dartImporter,
+    DartImporterFactory? dartImporterFactory,
+    this._draftSaveDebounce = const Duration(milliseconds: 300),
+  }) : _storage = storage ?? createStudioStorage(),
        _clipboardWriter = clipboardWriter ?? _defaultClipboardWrite,
-       _draftSaveDebounce = draftSaveDebounce {
+       _dartImporterFactory =
+           dartImporterFactory ?? createDartBlueprintImporter {
     final initial = _samples.listPresets().first;
     _activePresetId = initial.id;
     _yamlSource = initial.yaml;
@@ -465,9 +471,66 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Suggested `.dart` filename for the current document.
+  String get dartExportFilename =>
+      '${_safeFileBase(_document?.machine ?? _scene?.title)}.dart';
+
+  /// Generates a compilable HSM 4.0 Dart `MachineBlueprint` skeleton from the
+  /// latest valid `.hsm.yaml` document, or `null` if no valid document exists.
+  String? generateDartCode() => _document?.toDartCode();
+
+  /// Copies generated Dart blueprint source to the clipboard.
+  Future<void> copyDartCode(String dartCode) async {
+    await _clipboardWriter(dartCode);
+    _statusMessage = 'Copied Dart blueprint (${dartCode.length} chars)';
+    notifyListeners();
+  }
+
+  /// Downloads generated Dart blueprint source as a `.dart` file.
+  Future<void> downloadDartCode(String dartCode) async {
+    final filename = dartExportFilename;
+    await _exportService.downloadBytes(
+      filename: filename,
+      bytes: Uint8List.fromList(utf8.encode(dartCode)),
+      mimeType: 'text/x-dart;charset=utf-8',
+    );
+    _statusMessage = 'Downloaded $filename';
+    notifyListeners();
+  }
+
+  /// Compiles and executes pasted Dart `MachineBlueprint` code via the
+  /// lazily initialized client-side `package:dartpad` worker, loading any
+  /// resulting `.hsm.yaml` into the editor and canvas.
+  Future<DartBlueprintImportResult> importDartCode(
+    String dartSource, {
+    DartImportProgressCallback? onProgress,
+  }) async {
+    final importer = _dartImporter ??= _dartImporterFactory();
+    final result = await importer.importDart(
+      dartSource,
+      onProgress: onProgress,
+    );
+    if (result.isSuccess) {
+      final yaml = result.yaml!;
+      final stubNote = result.synthesizedStubs != null
+          ? ' (with synthesized stubs)'
+          : '';
+      _loadProgrammaticSource(
+        yaml,
+        presetId: _matchPresetId(yaml),
+        status: 'Imported Dart blueprint$stubNote',
+      );
+      _storage.writeDraft(_yamlSource);
+    }
+    return result;
+  }
+
   @override
   void dispose() {
     _draftTimer?.cancel();
+    if (_dartImporter case final importer?) {
+      unawaited(importer.dispose());
+    }
     super.dispose();
   }
 
