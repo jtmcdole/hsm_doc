@@ -392,14 +392,34 @@ final class TbWireRouter {
   ) {
     for (final obs in obstacles) {
       if (obs.cardId == req.fromCardId && req.fromPos.x < obs.rect.right - 4) {
-        if (_curveHitsHorizontalSpan(curve, req.fromPos.x, obs.rect.right, obs.rect.top) ||
-            _curveHitsHorizontalSpan(curve, req.fromPos.x, obs.rect.right, obs.rect.bottom)) {
+        if (_curveHitsHorizontalSpan(
+              curve,
+              req.fromPos.x,
+              obs.rect.right,
+              obs.rect.top,
+            ) ||
+            _curveHitsHorizontalSpan(
+              curve,
+              req.fromPos.x,
+              obs.rect.right,
+              obs.rect.bottom,
+            )) {
           return true;
         }
       }
       if (obs.cardId == req.toCardId && req.toPos.x > obs.rect.left + 4) {
-        if (_curveHitsHorizontalSpan(curve, obs.rect.left, req.toPos.x, obs.rect.top) ||
-            _curveHitsHorizontalSpan(curve, obs.rect.left, req.toPos.x, obs.rect.bottom)) {
+        if (_curveHitsHorizontalSpan(
+              curve,
+              obs.rect.left,
+              req.toPos.x,
+              obs.rect.top,
+            ) ||
+            _curveHitsHorizontalSpan(
+              curve,
+              obs.rect.left,
+              req.toPos.x,
+              obs.rect.bottom,
+            )) {
           return true;
         }
       }
@@ -445,8 +465,7 @@ final class TbWireRouter {
 
     // Right-side cards naturally prefer East corridor; left-side cards or
     // downward skip-rank wires with clear West lane prefer West corridor.
-    final eastCost =
-        math.max(0.0, -midlineBias) + (hasRightSib ? 600.0 : 0.0);
+    final eastCost = math.max(0.0, -midlineBias) + (hasRightSib ? 600.0 : 0.0);
     final westCost =
         math.max(0.0, midlineBias) + (hasLeftSib ? 600.0 : 0.0) + 12.0;
 
@@ -557,13 +576,9 @@ final class TbWireRouter {
   bool _staggersVertical(_CaseCCandidate a, _CaseCCandidate b) {
     const eps = 2.0;
     final aFirst =
-        a.minY + eps < b.minY &&
-        b.minY + eps < a.maxY &&
-        a.maxY + eps < b.maxY;
+        a.minY + eps < b.minY && b.minY + eps < a.maxY && a.maxY + eps < b.maxY;
     final bFirst =
-        b.minY + eps < a.minY &&
-        a.minY + eps < b.maxY &&
-        b.maxY + eps < a.maxY;
+        b.minY + eps < a.minY && a.minY + eps < b.maxY && b.maxY + eps < a.maxY;
     return aFirst || bFirst;
   }
 
@@ -1084,9 +1099,11 @@ final class TbWireRouter {
     for (final MapEntry(key: sid, value: incoming) in grouped.entries) {
       final sock = socketsById[sid]!;
       incoming.sort(
-        (a, b) => _tbIntakeKey(a, plan, dstXById).compareTo(
-          _tbIntakeKey(b, plan, dstXById),
-        ),
+        (a, b) => _tbIntakeKey(
+          a,
+          plan,
+          dstXById,
+        ).compareTo(_tbIntakeKey(b, plan, dstXById)),
       );
       final usable = math.max(4.0, sock.barHeight! - 8.0);
       final topY = sock.center.y - usable / 2;
@@ -1350,7 +1367,8 @@ final class TbWireRouter {
     final out = <Vec2>[];
     for (final p in pts) {
       if (out.isNotEmpty && out.last.distanceTo(p) < 0.5) continue;
-      while (out.length >= 2 && _isCollinear(out[out.length - 2], out.last, p)) {
+      while (out.length >= 2 &&
+          _isCollinear(out[out.length - 2], out.last, p)) {
         out.removeLast();
       }
       out.add(p);
@@ -1408,7 +1426,10 @@ final class TbWireRouter {
   List<CubicSegment> _buildDownwardLocal(Vec2 from, Vec2 to) {
     final alleyX = math.max(
       14.0,
-      math.min(from.x - metrics.minSocketTangent, to.x - metrics.minSocketTangent),
+      math.min(
+        from.x - metrics.minSocketTangent,
+        to.x - metrics.minSocketTangent,
+      ),
     );
     return _buildRoundedOrthogonal([
       from,
@@ -1635,10 +1656,7 @@ final class TbWireRouter {
       if (exit.distanceTo(seg.p3) > 0.5) CubicSegment.line(exit, seg.p3),
       for (var j = idx + 1; j < segments.length; j++) segments[j],
     ];
-    return [
-      if (run1.isNotEmpty) run1,
-      if (run2.isNotEmpty) run2,
-    ];
+    return [if (run1.isNotEmpty) run1, if (run2.isNotEmpty) run2];
   }
 
   int? _findHorizontalSegIdx(

@@ -1,4 +1,5 @@
 name: hsm_doc_workspace
+description: Root workspace of the hsm_doc monorepo.
 publish_to: none
 
 environment:
@@ -8,3 +9,42 @@ workspace:
   - packages/hsm_diagram
   - packages/hsm_blueprint_export
   - apps/hsm_studio
+
+dev_dependencies:
+  melos: ^8.1.0
+
+melos:
+  repository: https://github.com/jtmcdole/hsm_doc
+  command:
+    version:
+      workspaceChangelog: false
+  scripts:
+    analyze:
+      run: dart run melos exec -c 1 -- "dart analyze --fatal-infos"
+      description: Run static analysis on all workspace packages.
+
+    test:dart:
+      description: Run unit tests for pure Dart packages.
+      exec:
+        concurrency: 1
+        command: dart test --reporter=expanded
+        failFast: true
+      packageFilters:
+        dirExists: test
+        flutter: false
+
+    test:flutter:
+      description: Run widget tests for Flutter apps and packages.
+      exec:
+        concurrency: 1
+        command: flutter test --no-pub --reporter=expanded
+        failFast: true
+      packageFilters:
+        dirExists: test
+        flutter: true
+
+    test:all:
+      steps:
+        - test:dart
+        - test:flutter
+      description: Run all tests in the monorepo.

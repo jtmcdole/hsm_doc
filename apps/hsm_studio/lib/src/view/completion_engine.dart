@@ -543,7 +543,8 @@ final class CompletionEngine {
 
     final propKey = body.substring(0, colonIdx).trim();
     final rawVal = body.substring(colonIdx + 1);
-    if (rawVal.trimLeft().startsWith('{') || rawVal.trimLeft().startsWith('[')) {
+    if (rawVal.trimLeft().startsWith('{') ||
+        rawVal.trimLeft().startsWith('[')) {
       return CompletionResult.empty;
     }
 
@@ -576,7 +577,12 @@ final class CompletionEngine {
       return _filterAndBuild(
         candidates: [
           for (final ev in catalog.events)
-            CompletionItem(label: ev, insertText: ev, badge: 'event', kind: .event),
+            CompletionItem(
+              label: ev,
+              insertText: ev,
+              badge: 'event',
+              kind: .event,
+            ),
         ],
         prefix: prefix,
         caretOffset: caretOffset,
@@ -647,12 +653,14 @@ final class CompletionEngine {
     required CompletionCatalog catalog,
   }) => switch (propKey) {
     'to' => _stateCandidates(ctx, catalog),
-    'entry' => isTransitionContext
-        ? _entryPortCandidates(siblings['to'], catalog)
-        : _actionCandidates(catalog),
-    'exit' => isTransitionContext
-        ? _exitPortCandidates(ctx, catalog)
-        : _actionCandidates(catalog),
+    'entry' =>
+      isTransitionContext
+          ? _entryPortCandidates(siblings['to'], catalog)
+          : _actionCandidates(catalog),
+    'exit' =>
+      isTransitionContext
+          ? _exitPortCandidates(ctx, catalog)
+          : _actionCandidates(catalog),
     'guard' || 'when' => _guardCandidates(catalog),
     'action' || 'do' || 'initialAction' => _actionCandidates(catalog),
     'defer' => [
@@ -670,10 +678,9 @@ final class CompletionEngine {
     _CursorContext ctx,
     CompletionCatalog catalog,
   ) {
-    final parentId = catalog.parentById[ctx.enclosingStateId] ?? ctx.enclosingStateId;
-    final siblings = {
-      ...?catalog.directChildrenByOwner[parentId],
-    };
+    final parentId =
+        catalog.parentById[ctx.enclosingStateId] ?? ctx.enclosingStateId;
+    final siblings = {...?catalog.directChildrenByOwner[parentId]};
     final items = <CompletionItem>[];
     for (final stateId in catalog.statesById.keys) {
       items.add(
@@ -710,7 +717,8 @@ final class CompletionEngine {
     String? targetStateId,
     CompletionCatalog catalog,
   ) {
-    if (targetStateId != null && catalog.statesById.containsKey(targetStateId)) {
+    if (targetStateId != null &&
+        catalog.statesById.containsKey(targetStateId)) {
       final ports = catalog.entryPointsByState[targetStateId] ?? const [];
       return [
         for (final port in ports)
@@ -893,7 +901,11 @@ final class CompletionEngine {
         section = key;
       }
     }
-    return (stateId, [for (var i = states.length - 1; i >= 0; i--) states[i]], section);
+    return (
+      stateId,
+      [for (var i = states.length - 1; i >= 0; i--) states[i]],
+      section,
+    );
   }
 
   Map<String, String> _collectBlockSiblings(
@@ -963,7 +975,9 @@ final class CompletionEngine {
   }
 
   String? _extractBlockKey(String trimmed) {
-    final body = trimmed.startsWith('- ') ? trimmed.substring(2).trimLeft() : trimmed;
+    final body = trimmed.startsWith('- ')
+        ? trimmed.substring(2).trimLeft()
+        : trimmed;
     final colon = body.indexOf(':');
     if (colon <= 0) return null;
     return body.substring(0, colon).trim();
@@ -1017,7 +1031,8 @@ final class CompletionEngine {
       }
       if (ch == 0x27 || ch == 0x22) {
         quote = ch;
-      } else if (ch == 0x23 && (i == 0 || linePrefix.codeUnitAt(i - 1) == 0x20)) {
+      } else if (ch == 0x23 &&
+          (i == 0 || linePrefix.codeUnitAt(i - 1) == 0x20)) {
         return true;
       }
     }

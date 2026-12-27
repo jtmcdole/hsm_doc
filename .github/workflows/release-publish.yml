@@ -1,0 +1,61 @@
+name: Publish packages
+
+on:
+  push:
+    tags:
+      - '*-v*'
+      - '!hsm_studio-v*'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish-packages:
+    name: Publish packages
+    if: ${{ !startsWith(github.ref, 'refs/tags/hsm_studio-v') }}
+    permissions:
+      contents: write
+      id-token: write # Required for pub.dev OIDC authentication
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag matches package pubspec and CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF_NAME" =~ ^([a-z0-9_]+)-v([0-9]+\.[0-9]+\.[0-9]+([+-].+)?)$ ]]; then
+            echo "::error::Tag '$REF_NAME' does not match <package_name>-vX.Y.Z"
+            exit 1
+          fi
+          pkg="${BASH_REMATCH[1]}"
+          ver="${BASH_REMATCH[2]}"
+          pkg_dir="packages/${pkg}"
+          if [[ ! -f "${pkg_dir}/pubspec.yaml" ]]; then
+            echo "::error::Package directory '${pkg_dir}' does not exist"
+            exit 1
+          fi
+          pubspec_ver="$(awk '/^version:[[:space:]]*/ { gsub(/["'"'"'\r]/, "", $2); print $2; exit }' "${pkg_dir}/pubspec.yaml")"
+          if [[ "$pubspec_ver" != "$ver" ]]; then
+            echo "::error::${pkg_dir}/pubspec.yaml version '${pubspec_ver}' does not match tag version '${ver}'"
+            exit 1
+          fi
+          if ! awk -v h="## ${ver}" '$0 == h || index($0, h " ") == 1 { found = 1; exit } END { exit !found }' "${pkg_dir}/CHANGELOG.md"; then
+            echo "::error::${pkg_dir}/CHANGELOG.md is missing a heading for '## ${ver}'"
+            exit 1
+          fi
+          echo "Verified ${pkg} v${ver} (${pkg_dir})"
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+        with:
+          publish: true
+          create-release: true
+          dart-version: none # Bypass internal setup-dart (dart-lang/setup-dart#198)

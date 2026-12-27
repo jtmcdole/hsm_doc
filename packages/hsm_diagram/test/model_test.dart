@@ -29,10 +29,7 @@ void main() {
       expect(session.exit, 'exitSession');
       expect(session.entryPoints['warm']!.branches.single.action, 'warmResume');
       expect(session.entryPoints['cold']!.branches, hasLength(2));
-      expect(
-        session.entryPoints['cold']!.branches.first.guard,
-        'hasWarmCache',
-      );
+      expect(session.entryPoints['cold']!.branches.first.guard, 'hasWarmCache');
       expect(session.entryPoints['cold']!.branches.last.to, 'fullInit');
       expect(session.exitPoints['success']!.branches.single.to, 'pipeline');
       expect(session.exitPoints['success']!.branches.single.entry, 'fast');
@@ -50,8 +47,10 @@ void main() {
       );
     });
 
-    test('supports shorthands, internal handlers, timers, history, and JSON round-trip', () {
-      const yaml = '''
+    test(
+      'supports shorthands, internal handlers, timers, history, and JSON round-trip',
+      () {
+        const yaml = '''
 machine: MediaPlayer
 initial: stopped
 initialAction: initAudio
@@ -90,38 +89,36 @@ states:
           heartbeat: { guard: isHealthy, action: sendPong }
 ''';
 
-      final doc = parseHsmYaml(yaml);
-      final playing = doc.states['playing']!;
-      expect(playing.doActivity, 'streamAudio');
-      expect(playing.defer, ['sync', 'refresh']);
-      expect(playing.shallowHistoryDefault!.to, 'buffering');
-      expect(playing.deepHistoryDefault!.action, 'resumeTrack');
-      expect(playing.entryPoints['quickStart']!.isDefaultEntry, isTrue);
-      expect(playing.entryPoints['explicitDefault']!.isDefaultEntry, isTrue);
-      expect(playing.entryPoints['direct']!.branches.single.to, 'active');
-      expect(playing.after, hasLength(3));
-      expect(playing.after.first.duration, '30s');
-      expect(playing.after.first.transition.kind, EdgeKind.external);
-      expect(playing.after[1].transition.isInternal, isTrue);
-      expect(playing.completion.single.to, 'stopped');
-      expect(
-        playing.states['buffering']!.after.single.duration,
-        '10s',
-      );
-      expect(doc.states['stopped']!.on['ping']!.single.isInternal, isTrue);
+        final doc = parseHsmYaml(yaml);
+        final playing = doc.states['playing']!;
+        expect(playing.doActivity, 'streamAudio');
+        expect(playing.defer, ['sync', 'refresh']);
+        expect(playing.shallowHistoryDefault!.to, 'buffering');
+        expect(playing.deepHistoryDefault!.action, 'resumeTrack');
+        expect(playing.entryPoints['quickStart']!.isDefaultEntry, isTrue);
+        expect(playing.entryPoints['explicitDefault']!.isDefaultEntry, isTrue);
+        expect(playing.entryPoints['direct']!.branches.single.to, 'active');
+        expect(playing.after, hasLength(3));
+        expect(playing.after.first.duration, '30s');
+        expect(playing.after.first.transition.kind, EdgeKind.external);
+        expect(playing.after[1].transition.isInternal, isTrue);
+        expect(playing.completion.single.to, 'stopped');
+        expect(playing.states['buffering']!.after.single.duration, '10s');
+        expect(doc.states['stopped']!.on['ping']!.single.isInternal, isTrue);
 
-      // JSON round-trip preserves structure cleanly.
-      final roundTripped = HsmDocument.fromJson(doc.toJson());
-      expect(roundTripped.machine, doc.machine);
-      expect(
-        roundTripped.states['playing']!.after.first.duration,
-        '30s',
-      );
-      expect(
-        roundTripped.states['playing']!.entryPoints['quickStart']!.isDefaultEntry,
-        isTrue,
-      );
-    });
+        // JSON round-trip preserves structure cleanly.
+        final roundTripped = HsmDocument.fromJson(doc.toJson());
+        expect(roundTripped.machine, doc.machine);
+        expect(roundTripped.states['playing']!.after.first.duration, '30s');
+        expect(
+          roundTripped
+              .states['playing']!
+              .entryPoints['quickStart']!
+              .isDefaultEntry,
+          isTrue,
+        );
+      },
+    );
 
     test('parses pseudostate kinds and branch/else/targets fields', () {
       const yaml = '''
@@ -170,8 +167,10 @@ states:
       expect(doc.states['halt']!.effectiveType, NodeKind.terminate);
     });
 
-    test('supports both final and finish type aliases and default/defaultEntry ports', () {
-      const yaml = '''
+    test(
+      'supports both final and finish type aliases and default/defaultEntry ports',
+      () {
+        const yaml = '''
 machine: Aliases
 initial: box
 states:
@@ -192,17 +191,18 @@ states:
       endFinish:
         type: finish
 ''';
-      final doc = parseHsmYaml(yaml);
-      final box = doc.states['box']!;
-      expect(box.states['endFinal']!.effectiveType, NodeKind.finish);
-      expect(box.states['endFinish']!.effectiveType, NodeKind.finish);
-      expect(box.states['endFinish']!.toJson()['type'], 'final');
-      expect(box.entryPoints['viaNull']!.isDefaultEntry, isTrue);
-      expect(box.entryPoints['viaDefault']!.isDefaultEntry, isTrue);
-      expect(box.entryPoints['viaDefaultEntry']!.isDefaultEntry, isTrue);
-      expect(box.entryPoints['viaMap']!.isDefaultEntry, isTrue);
-      expect(const HsmValidator().validate(doc), isEmpty);
-    });
+        final doc = parseHsmYaml(yaml);
+        final box = doc.states['box']!;
+        expect(box.states['endFinal']!.effectiveType, NodeKind.finish);
+        expect(box.states['endFinish']!.effectiveType, NodeKind.finish);
+        expect(box.states['endFinish']!.toJson()['type'], 'final');
+        expect(box.entryPoints['viaNull']!.isDefaultEntry, isTrue);
+        expect(box.entryPoints['viaDefault']!.isDefaultEntry, isTrue);
+        expect(box.entryPoints['viaDefaultEntry']!.isDefaultEntry, isTrue);
+        expect(box.entryPoints['viaMap']!.isDefaultEntry, isTrue);
+        expect(const HsmValidator().validate(doc), isEmpty);
+      },
+    );
 
     test('throws HsmParseException with span on unrecognized keys', () {
       const badYaml = '''
@@ -216,20 +216,29 @@ states:
         throwsA(
           isA<HsmParseException>()
               .having((e) => e.span, 'span', isNotNull)
-              .having((e) => e.formattedMessage, 'message', contains('unknownField')),
+              .having(
+                (e) => e.formattedMessage,
+                'message',
+                contains('unknownField'),
+              ),
         ),
       );
     });
 
     test('throws HsmParseException on empty or non-map documents', () {
       expect(() => parseHsmYaml('   \n'), throwsA(isA<HsmParseException>()));
-      expect(() => parseHsmYaml('- just\n- a list\n'), throwsA(isA<HsmParseException>()));
+      expect(
+        () => parseHsmYaml('- just\n- a list\n'),
+        throwsA(isA<HsmParseException>()),
+      );
       expect(
         () => parseHsmYaml('states:\n  a: 42\n'),
         throwsA(isA<HsmParseException>()),
       );
       expect(
-        () => parseHsmYaml('states:\n  a:\n    entryPoints:\n      p: { defaultEntry: true, extra: 1 }\n'),
+        () => parseHsmYaml(
+          'states:\n  a:\n    entryPoints:\n      p: { defaultEntry: true, extra: 1 }\n',
+        ),
         throwsA(isA<HsmParseException>()),
       );
       expect(

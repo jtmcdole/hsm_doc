@@ -84,7 +84,9 @@ final class SceneLayouter {
       for (final wire in inner.wires) wire.translate(offsetX, offsetY),
     ];
 
-    final canvasWidth = metrics.snap16Up(inner.width + metrics.canvasMargin * 2);
+    final canvasWidth = metrics.snap16Up(
+      inner.width + metrics.canvasMargin * 2,
+    );
     final canvasHeight = metrics.snap16Up(
       inner.height + metrics.canvasMargin * 2 + titleBand,
     );
@@ -475,10 +477,7 @@ final class SceneLayouter {
       width: innerWidth,
       height: sections.totalHeight,
       inputY: _westIntakeCenterY(graph, id, sections.totalHeight),
-      cards: [
-        card,
-        for (final c in stacked.cards) c.translate(0, middleTop),
-      ],
+      cards: [card, for (final c in stacked.cards) c.translate(0, middleTop)],
       sockets: [
         ...westSockets,
         ...sections.handlerSockets,
@@ -556,7 +555,9 @@ final class SceneLayouter {
     final hasLeftHistory =
         graph.shallowHistoryStates.contains(containerId) ||
         graph.deepHistoryStates.contains(containerId);
-    final hasDownwardLocal = graph.downwardLocalContainers.contains(containerId);
+    final hasDownwardLocal = graph.downwardLocalContainers.contains(
+      containerId,
+    );
     final leftPad = _computeLeftPadding(
       graph: graph,
       containerId: containerId,
@@ -573,7 +574,10 @@ final class SceneLayouter {
       padHOverride: padHOverride,
     );
     final basePadV = metrics.snap8Up(
-      math.max(padVOverride ?? metrics.containerPadV, hasStartMarker ? 32.0 : 24.0),
+      math.max(
+        padVOverride ?? metrics.containerPadV,
+        hasStartMarker ? 32.0 : 24.0,
+      ),
     );
 
     final colWidths = [
@@ -841,7 +845,9 @@ final class SceneLayouter {
     final hasLeftHistory =
         graph.shallowHistoryStates.contains(containerId) ||
         graph.deepHistoryStates.contains(containerId);
-    final hasDownwardLocal = graph.downwardLocalContainers.contains(containerId);
+    final hasDownwardLocal = graph.downwardLocalContainers.contains(
+      containerId,
+    );
 
     final baseLeftPad = _computeLeftPadding(
       graph: graph,
@@ -885,7 +891,9 @@ final class SceneLayouter {
       channelHeights: baseChannels,
       colGap: colGap,
     );
-    final baseWidth = metrics.snap16Up(baseLeftPad + maxRowWidth + baseRightPad);
+    final baseWidth = metrics.snap16Up(
+      baseLeftPad + maxRowWidth + baseRightPad,
+    );
     final baseHeight = metrics.snap8Up(
       math.max(
         basePlaced.channelBottoms.last + basePadV,
@@ -921,7 +929,11 @@ final class SceneLayouter {
       socketPos: baseSockets.positions,
       rankCount: ranked.columns.length,
     );
-    final baseObstacles = _buildObstacles(childIds, childLayouts, basePlaced.origins);
+    final baseObstacles = _buildObstacles(
+      childIds,
+      childLayouts,
+      basePlaced.origins,
+    );
 
     final plan = tbRouter.plan(
       requests: baseRequests,
@@ -946,7 +958,9 @@ final class SceneLayouter {
       channelHeights: plan.channelHeights,
       colGap: colGap,
     );
-    final finalWidth = metrics.snap16Up(finalLeft + maxRowWidth + finalRightPad);
+    final finalWidth = metrics.snap16Up(
+      finalLeft + maxRowWidth + finalRightPad,
+    );
     final finalHeight = metrics.snap8Up(
       math.max(
         finalPlaced.channelBottoms.last + basePadV,
@@ -1042,7 +1056,9 @@ final class SceneLayouter {
     required List<GraphEdge> scopeEdges,
   }) {
     if (ranked.columns.length < 2) return ranked;
-    final rows = [for (final r in ranked.columns) [...r]];
+    final rows = [
+      for (final r in ranked.columns) [...r],
+    ];
     final cardCenterX = <String, double>{};
     final socketYById = <String, double>{};
 
@@ -1140,7 +1156,10 @@ final class SceneLayouter {
       if (edge.isStartMarker) continue;
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
       if (toChild != targetChildId) continue;
-      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      final fromChild = graph.directChildContaining(
+        containerId,
+        edge.fromCardId,
+      );
       if (fromChild == null || rankOf[fromChild] != prevRank) continue;
       if (cardCenterX[fromChild] case final cx?) {
         sumX += cx;
@@ -1165,10 +1184,7 @@ final class SceneLayouter {
     return width;
   }
 
-  double _tbRowHeight(
-    List<String> row,
-    Map<String, _SubLayout> childLayouts,
-  ) {
+  double _tbRowHeight(List<String> row, Map<String, _SubLayout> childLayouts) {
     var maxH = 0.0;
     for (final id in row) {
       final h = childLayouts[id]!.height;
@@ -1236,14 +1252,22 @@ final class SceneLayouter {
     required List<GraphEdge> scopeEdges,
   }) {
     if (ranked.columns.length < 2) return ranked;
-    final columns = [for (final col in ranked.columns) [...col]];
+    final columns = [
+      for (final col in ranked.columns) [...col],
+    ];
     final colHeights = [
       for (final col in columns) _columnHeight(col, childLayouts),
     ];
     final maxH = _maxDouble(colHeights);
     final socketYById = <String, double>{};
 
-    _recordColumnSocketYs(columns[0], childLayouts, colHeights[0], maxH, socketYById);
+    _recordColumnSocketYs(
+      columns[0],
+      childLayouts,
+      colHeights[0],
+      maxH,
+      socketYById,
+    );
     for (var c = 1; c < columns.length; c++) {
       _sortColumnByAdjacentSockets(
         graph: graph,
@@ -1254,7 +1278,13 @@ final class SceneLayouter {
         scopeEdges: scopeEdges,
         socketYById: socketYById,
       );
-      _recordColumnSocketYs(columns[c], childLayouts, colHeights[c], maxH, socketYById);
+      _recordColumnSocketYs(
+        columns[c],
+        childLayouts,
+        colHeights[c],
+        maxH,
+        socketYById,
+      );
     }
 
     return RankLayout(
@@ -1327,7 +1357,10 @@ final class SceneLayouter {
       if (edge.isStartMarker) continue;
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
       if (toChild != targetChildId) continue;
-      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      final fromChild = graph.directChildContaining(
+        containerId,
+        edge.fromCardId,
+      );
       if (fromChild == null || rankOf[fromChild] != prevRank) continue;
       if (socketYById[edge.fromSocketId] case final y?) {
         sum += y;
@@ -1450,8 +1483,9 @@ final class SceneLayouter {
     final histRows =
         (graph.shallowHistoryStates.contains(cardId) ? 1 : 0) +
         (graph.deepHistoryStates.contains(cardId) ? 1 : 0);
-    final barNeed =
-        intakeCount > 1 ? math.max(14.0, intakeCount * 9.0) + 18 : 24.0;
+    final barNeed = intakeCount > 1
+        ? math.max(14.0, intakeCount * 9.0) + 18
+        : 24.0;
     return metrics.snap8Up(
       math.max(metrics.minLeafBodyHeight, histRows * 24.0 + barNeed),
     );
@@ -1491,7 +1525,9 @@ final class SceneLayouter {
     final origins = <String, Vec2>{};
     var cursorX = metrics.snap16(startX);
     for (var c = 0; c < columns.length; c++) {
-      if (c > 0) cursorX = metrics.snap16(cursorX + metrics.rankGap + gutterExtras[c]);
+      if (c > 0) {
+        cursorX = metrics.snap16(cursorX + metrics.rankGap + gutterExtras[c]);
+      }
       final col = columns[c];
       final colW = colWidths[c];
       var cursorY = metrics.snap16(startY + (maxColHeight - colHeights[c]) / 2);
@@ -1714,7 +1750,10 @@ final class SceneLayouter {
         );
 
     final order = [
-      if (deepFirst) ...[true, false] else ...[
+      if (deepFirst) ...[
+        true,
+        false,
+      ] else ...[
         if (hasShallow) false,
         if (hasDeep) true,
       ],
@@ -1927,7 +1966,12 @@ final class SceneLayouter {
     final maxY = math.max(minY, contentHeight - pillH / 2 - 12);
     final cy = math.min(maxY, math.max(minY, entry.desiredY));
     final pillW = metrics.measureBorderPillWidth(entry.port, entry.detailText);
-    final pillRect = Rect2D(left: 0, top: cy - pillH / 2, width: pillW, height: pillH);
+    final pillRect = Rect2D(
+      left: 0,
+      top: cy - pillH / 2,
+      width: pillW,
+      height: pillH,
+    );
     final portKey = SourceKeys.entryPoint(ownerPath, entry.port);
 
     borderPills.add(
@@ -2029,7 +2073,12 @@ final class SceneLayouter {
     for (var i = 0; i < subs.length; i++) {
       final sub = subs[i];
       final top = blockTop + i * rowH;
-      final rect = Rect2D(left: subLeft, top: top, width: maxSubW, height: rowH);
+      final rect = Rect2D(
+        left: subLeft,
+        top: top,
+        width: maxSubW,
+        height: rowH,
+      );
       placedSubRows.add(
         EntrySubRow(
           portName: sub.portName,
@@ -2495,7 +2544,10 @@ final class SceneLayouter {
       final toPos = socketPos[edge.toSocketId];
       if (fromPos == null || toPos == null) continue;
 
-      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      final fromChild = graph.directChildContaining(
+        containerId,
+        edge.fromCardId,
+      );
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
 
       final fromRank = fromChild != null
@@ -2556,23 +2608,30 @@ final class SceneLayouter {
     double downwardLocalX = 44.0,
   }) {
     final ownerPath = graph.qualifiedPathOf(cardId);
-    final (lifecycleRect, lifecycleRows, afterLifecycleY) =
-        _layoutLifecycleSection(
-          ownerPath,
-          width,
-          metrics.headerHeight,
-          lifecycleSpecs,
-        );
+    final (
+      lifecycleRect,
+      lifecycleRows,
+      afterLifecycleY,
+    ) = _layoutLifecycleSection(
+      ownerPath,
+      width,
+      metrics.headerHeight,
+      lifecycleSpecs,
+    );
     final middleTop = afterLifecycleY;
     final afterMiddleY = middleTop + middleHeight;
-    final (handlerRect, handlerRows, handlerSockets, afterHandlersY) =
-        _layoutHandlerSection(
-          cardId,
-          width,
-          afterMiddleY,
-          handlers,
-          downwardLocalX: downwardLocalX,
-        );
+    final (
+      handlerRect,
+      handlerRows,
+      handlerSockets,
+      afterHandlersY,
+    ) = _layoutHandlerSection(
+      cardId,
+      width,
+      afterMiddleY,
+      handlers,
+      downwardLocalX: downwardLocalX,
+    );
 
     final totalHeight = metrics.snap8Up(
       math.max(afterHandlersY, metrics.headerHeight + minBodyHeight),
@@ -2728,7 +2787,9 @@ final class SceneLayouter {
     );
   }
 
-  Map<int, double> _handlerRowOffsetsRelativeToStrip(List<HandlerSpec> handlers) {
+  Map<int, double> _handlerRowOffsetsRelativeToStrip(
+    List<HandlerSpec> handlers,
+  ) {
     final map = <int, double>{};
     var cursorY = metrics.handlerPaddingV;
     for (var i = 0; i < handlers.length; i++) {
@@ -2847,7 +2908,10 @@ final class SceneLayouter {
           ownerCardId: id,
           center: Vec2(0, y),
           shape: .diamond,
-          color: ScenePalette.wireColor(isBorderChain: true, semanticHint: port),
+          color: ScenePalette.wireColor(
+            isBorderChain: true,
+            semanticHint: port,
+          ),
           label: port,
           side: .west,
           sourceKey: SourceKeys.entryPoint(ownerPath, port),
@@ -2866,7 +2930,10 @@ final class SceneLayouter {
           center: Vec2(width, y),
           shape: isBarrier ? .barrierPillBar : .diamond,
           barHeight: isBarrier ? 22 : null,
-          color: ScenePalette.wireColor(isBorderChain: true, semanticHint: port),
+          color: ScenePalette.wireColor(
+            isBorderChain: true,
+            semanticHint: port,
+          ),
           label: port,
           side: .east,
           sourceKey: SourceKeys.exitPoint(ownerPath, port),
@@ -2916,7 +2983,10 @@ final class SceneLayouter {
       if (graph.historyDetails[id] case final detail?) {
         final w =
             10.0 +
-            math.max(56.0, metrics.estimateTextWidth(detail, fontSize: 9.8) + 18);
+            math.max(
+              56.0,
+              metrics.estimateTextWidth(detail, fontSize: 9.8) + 18,
+            );
         if (w > reach) reach = w;
       }
     }
@@ -2973,7 +3043,10 @@ final class SceneLayouter {
         final w = metrics.measureBorderPillWidth(port, null);
         if (w > maxPillW) maxPillW = w;
       }
-      needed = math.max(needed, math.max(metrics.exitPortMargin, maxPillW + 44));
+      needed = math.max(
+        needed,
+        math.max(metrics.exitPortMargin, maxPillW + 44),
+      );
     }
     return metrics.snap16Up(needed);
   }
@@ -2992,9 +3065,7 @@ final class SceneLayouter {
       );
       if (w > maxW) maxW = w;
     }
-    return metrics.snap16Up(
-      math.max(metrics.entryAlleyMinWidth, maxW + 48),
-    );
+    return metrics.snap16Up(math.max(metrics.entryAlleyMinWidth, maxW + 48));
   }
 
   double _parallelExitAlleyWidth(Map<String, BorderSpec> exitPoints) {
@@ -3039,7 +3110,10 @@ final class SceneLayouter {
     for (final edge in scopeEdges) {
       final text = edge.label;
       if (text == null || text.isEmpty) continue;
-      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      final fromChild = graph.directChildContaining(
+        containerId,
+        edge.fromCardId,
+      );
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
       if (fromChild == null || toChild == null) continue;
       final fromRank = ranked.rankOf[fromChild];
@@ -3191,7 +3265,10 @@ final class SceneLayouter {
           edge.isUpwardLocal) {
         continue;
       }
-      final fromChild = graph.directChildContaining(containerId, edge.fromCardId);
+      final fromChild = graph.directChildContaining(
+        containerId,
+        edge.fromCardId,
+      );
       final toChild = graph.directChildContaining(containerId, edge.toCardId);
       if (fromChild != null && toChild != null && fromChild != toChild) {
         siblingEdges.add(RankEdge(fromChild, toChild));
@@ -3217,9 +3294,15 @@ final class SceneLayouter {
     for (final childId in childIds) {
       final origin = childOrigins[childId]!;
       final sub = childLayouts[childId]!;
-      cards.addAll([for (final c in sub.cards) c.translate(origin.x, origin.y)]);
-      sockets.addAll([for (final s in sub.sockets) s.translate(origin.x, origin.y)]);
-      wires.addAll([for (final w in sub.wires) w.translate(origin.x, origin.y)]);
+      cards.addAll([
+        for (final c in sub.cards) c.translate(origin.x, origin.y),
+      ]);
+      sockets.addAll([
+        for (final s in sub.sockets) s.translate(origin.x, origin.y),
+      ]);
+      wires.addAll([
+        for (final w in sub.wires) w.translate(origin.x, origin.y),
+      ]);
     }
     wires.addAll(routedWires);
     return _SubLayout(
@@ -3246,10 +3329,7 @@ final class SceneLayouter {
     return maxW;
   }
 
-  double _columnHeight(
-    List<String> col,
-    Map<String, _SubLayout> childLayouts,
-  ) {
+  double _columnHeight(List<String> col, Map<String, _SubLayout> childLayouts) {
     var height = 0.0;
     for (var i = 0; i < col.length; i++) {
       height += childLayouts[col[i]]!.height;
@@ -3380,7 +3460,8 @@ final class SceneLayouter {
     double rightDelta,
     double dy,
   ) {
-    final dx = socket.ownerCardId == containerId &&
+    final dx =
+        socket.ownerCardId == containerId &&
             socket.side == .east &&
             socket.id.startsWith('xp:')
         ? rightDelta
@@ -3400,7 +3481,8 @@ final class SceneLayouter {
     double rightDelta,
     double dy,
   ) {
-    if (rightDelta <= 0.1 || !wire.toSocketId.startsWith('xpIn:$containerId:')) {
+    if (rightDelta <= 0.1 ||
+        !wire.toSocketId.startsWith('xpIn:$containerId:')) {
       return wire.translate(0, dy);
     }
     final shifted = wire.translate(0, dy);

@@ -32,24 +32,27 @@ states:
 
 void main() {
   group('SvgEncoder', () {
-    test('encodes valid dark Blender SVG with escaped text, grid, and markers', () {
-      final doc = parseHsmYaml(_sampleYaml);
-      final scene = const SceneLayouter().layout(doc);
-      final svg = const SvgEncoder().encode(scene);
+    test(
+      'encodes valid dark Blender SVG with escaped text, grid, and markers',
+      () {
+        final doc = parseHsmYaml(_sampleYaml);
+        final scene = const SceneLayouter().layout(doc);
+        final svg = const SvgEncoder().encode(scene);
 
-      expect(svg, startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
-      expect(svg, endsWith('</svg>\n'));
-      expect(svg, contains('TrafficLight &amp; &lt;Demo&gt;'));
-      expect(svg, contains('id="grid-major"'));
-      expect(svg, contains('>internal <'));
-      expect(svg, contains('data-chain='));
-      expect(svg, contains('stroke-dasharray="3 3"'));
-      expect(svg, contains('data-icon="choice"'));
-      expect(svg, contains('data-icon="terminate"'));
-      expect(svg, contains('data-icon="afterClock"'));
-      expect(svg, contains('data-icon="entryPlay"'));
-      expect(svg, isNot(contains('▼')));
-    });
+        expect(svg, startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+        expect(svg, endsWith('</svg>\n'));
+        expect(svg, contains('TrafficLight &amp; &lt;Demo&gt;'));
+        expect(svg, contains('id="grid-major"'));
+        expect(svg, contains('>internal <'));
+        expect(svg, contains('data-chain='));
+        expect(svg, contains('stroke-dasharray="3 3"'));
+        expect(svg, contains('data-icon="choice"'));
+        expect(svg, contains('data-icon="terminate"'));
+        expect(svg, contains('data-icon="afterClock"'));
+        expect(svg, contains('data-icon="entryPlay"'));
+        expect(svg, isNot(contains('▼')));
+      },
+    );
 
     test('omits grid patterns when showGrid is false', () {
       final doc = parseHsmYaml(_sampleYaml);
@@ -118,97 +121,112 @@ void main() {
       expect('$tbOut', isNot(equals('$lrOut')));
     });
 
-    test('renders from stdin to stdout with --collapse and --no-grid', () async {
-      final code = await runHsmCli(
-        ['render', '-', '--collapse', 'green', '--no-grid'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-        readStdin: () async => _sampleYaml,
-      );
+    test(
+      'renders from stdin to stdout with --collapse and --no-grid',
+      () async {
+        final code = await runHsmCli(
+          ['render', '-', '--collapse', 'green', '--no-grid'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+          readStdin: () async => _sampleYaml,
+        );
 
-      expect(code, ExitCode.success.code);
-      expect('$out', contains('<svg'));
-      expect('$out', isNot(contains('id="grid-major"')));
-      expect('$out', isNot(contains('data-state-id="cruise"')));
-    });
+        expect(code, ExitCode.success.code);
+        expect('$out', contains('<svg'));
+        expect('$out', isNot(contains('id="grid-major"')));
+        expect('$out', isNot(contains('data-state-id="cruise"')));
+      },
+    );
 
-    test('validates clean and invalid YAML files with POSIX exit codes', () async {
-      fs.file('/ok.hsm.yaml').writeAsStringSync(_sampleYaml);
-      final okCode = await runHsmCli(
-        ['validate', '/ok.hsm.yaml'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(okCode, ExitCode.success.code);
-      expect('$out', contains('OK: /ok.hsm.yaml'));
+    test(
+      'validates clean and invalid YAML files with POSIX exit codes',
+      () async {
+        fs.file('/ok.hsm.yaml').writeAsStringSync(_sampleYaml);
+        final okCode = await runHsmCli(
+          ['validate', '/ok.hsm.yaml'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(okCode, ExitCode.success.code);
+        expect('$out', contains('OK: /ok.hsm.yaml'));
 
-      fs.file('/bad_ref.hsm.yaml').writeAsStringSync('''
+        fs.file('/bad_ref.hsm.yaml').writeAsStringSync('''
 states:
   a:
     on:
       go: nonexistent
 ''');
-      final badCode = await runHsmCli(
-        ['validate', '/bad_ref.hsm.yaml'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(badCode, ExitCode.data.code);
-      expect('$err', contains('nonexistent'));
-    });
+        final badCode = await runHsmCli(
+          ['validate', '/bad_ref.hsm.yaml'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(badCode, ExitCode.data.code);
+        expect('$err', contains('nonexistent'));
+      },
+    );
 
-    test('returns ExitCode.data in strict render mode and ExitCode.noInput for missing file', () async {
-      fs.file('/bad.hsm.yaml').writeAsStringSync('states:\n  a:\n    on:\n      go: missing\n');
-      final strictCode = await runHsmCli(
-        ['render', '/bad.hsm.yaml', '--strict'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(strictCode, ExitCode.data.code);
+    test(
+      'returns ExitCode.data in strict render mode and ExitCode.noInput for missing file',
+      () async {
+        fs
+            .file('/bad.hsm.yaml')
+            .writeAsStringSync('states:\n  a:\n    on:\n      go: missing\n');
+        final strictCode = await runHsmCli(
+          ['render', '/bad.hsm.yaml', '--strict'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(strictCode, ExitCode.data.code);
 
-      final missingCode = await runHsmCli(
-        ['render', '/does_not_exist.hsm.yaml'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(missingCode, ExitCode.noInput.code);
+        final missingCode = await runHsmCli(
+          ['render', '/does_not_exist.hsm.yaml'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(missingCode, ExitCode.noInput.code);
 
-      final usageCode = await runHsmCli(
-        ['render'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(usageCode, ExitCode.usage.code);
+        final usageCode = await runHsmCli(
+          ['render'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(usageCode, ExitCode.usage.code);
 
-      fs.file('/syntax_err.hsm.yaml').writeAsStringSync('machine: [unterminated');
-      final syntaxCode = await runHsmCli(
-        ['validate', '/syntax_err.hsm.yaml'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(syntaxCode, ExitCode.data.code);
-      expect('$err', isNotEmpty);
+        fs
+            .file('/syntax_err.hsm.yaml')
+            .writeAsStringSync('machine: [unterminated');
+        final syntaxCode = await runHsmCli(
+          ['validate', '/syntax_err.hsm.yaml'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(syntaxCode, ExitCode.data.code);
+        expect('$err', isNotEmpty);
 
-      final validateUsageCode = await runHsmCli(
-        ['validate'],
-        fileSystem: fs,
-        out: out,
-        err: err,
-      );
-      expect(validateUsageCode, ExitCode.usage.code);
-    });
+        final validateUsageCode = await runHsmCli(
+          ['validate'],
+          fileSystem: fs,
+          out: out,
+          err: err,
+        );
+        expect(validateUsageCode, ExitCode.usage.code);
+      },
+    );
   });
 
   group('SvgEncoder on DeploymentWorkflow and pseudostates', () {
-    test('encodes barrierPillBar, collapsed badge, and all pseudostate icons', () {
-      final doc = parseHsmYaml('''
+    test(
+      'encodes barrierPillBar, collapsed badge, and all pseudostate icons',
+      () {
+        final doc = parseHsmYaml('''
 machine: AllNodes
 initial: a
 states:
@@ -246,25 +264,26 @@ states:
   done:
     type: finish
 ''');
-      final scene = const SceneLayouter().layout(doc);
-      final svg = const SvgEncoder().encode(scene);
-      expect(svg, contains('data-icon="junction"'));
-      expect(svg, contains('data-icon="fork"'));
-      expect(svg, contains('data-icon="join"'));
-      expect(svg, contains('data-icon="finish"'));
-      expect(svg, contains('data-icon="parallel"'));
-      expect(svg, contains('data-icon="doRefresh"'));
-      expect(svg, contains('data-icon="exitCross"'));
-      expect(svg, contains('data-icon="deferHourglass"'));
-      expect(svg, contains('rx="4.5"')); // border-mounted barrierPillBar
-      expect(svg, contains('clip-path="url(#card-clip-0)"'));
-      expect(svg, isNot(contains('▼')));
+        final scene = const SceneLayouter().layout(doc);
+        final svg = const SvgEncoder().encode(scene);
+        expect(svg, contains('data-icon="junction"'));
+        expect(svg, contains('data-icon="fork"'));
+        expect(svg, contains('data-icon="join"'));
+        expect(svg, contains('data-icon="finish"'));
+        expect(svg, contains('data-icon="parallel"'));
+        expect(svg, contains('data-icon="doRefresh"'));
+        expect(svg, contains('data-icon="exitCross"'));
+        expect(svg, contains('data-icon="deferHourglass"'));
+        expect(svg, contains('rx="4.5"')); // border-mounted barrierPillBar
+        expect(svg, contains('clip-path="url(#card-clip-0)"'));
+        expect(svg, isNot(contains('▼')));
 
-      final collapsedSvg = const SvgEncoder().encode(
-        const SceneLayouter().layout(doc, collapsedIds: const {'p'}),
-      );
-      expect(collapsedSvg, contains('data-icon="parallel"'));
-      expect(collapsedSvg, contains('>p</text>'));
-    });
+        final collapsedSvg = const SvgEncoder().encode(
+          const SceneLayouter().layout(doc, collapsedIds: const {'p'}),
+        );
+        expect(collapsedSvg, contains('data-icon="parallel"'));
+        expect(collapsedSvg, contains('>p</text>'));
+      },
+    );
   });
 }

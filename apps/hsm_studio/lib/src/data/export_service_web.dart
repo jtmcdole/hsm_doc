@@ -21,11 +21,10 @@ final class _WebFileExportService implements FileExportService {
     );
     final url = web.URL.createObjectURL(blob);
     try {
-      final anchor =
-          web.document.createElement('a') as web.HTMLAnchorElement
-            ..href = url
-            ..download = filename
-            ..style.display = 'none';
+      final anchor = web.document.createElement('a') as web.HTMLAnchorElement
+        ..href = url
+        ..download = filename
+        ..style.display = 'none';
       web.document.body?.appendChild(anchor);
       anchor.click();
       anchor.remove();

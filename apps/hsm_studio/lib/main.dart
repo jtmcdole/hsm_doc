@@ -34,9 +34,9 @@ final class HsmStudioApp extends StatelessWidget {
     return MaterialApp(
       title: 'HSM Studio',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF18191C),
-      ),
+      theme: ThemeData.dark(
+        useMaterial3: true,
+      ).copyWith(scaffoldBackgroundColor: const Color(0xFF18191C)),
       home: StudioPage(viewModel: viewModel),
     );
   }

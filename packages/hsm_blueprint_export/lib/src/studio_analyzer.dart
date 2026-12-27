@@ -109,10 +109,12 @@ final class StudioAnalyzer {
     if (s.contains('duplicate state') && h.contains('duplicate state')) {
       return true;
     }
-    if (s.contains('at least one region') && h.contains('at least one region')) {
+    if (s.contains('at least one region') &&
+        h.contains('at least one region')) {
       return true;
     }
-    if (s.contains('not a descendant') && h.contains('not a proper descendant')) {
+    if (s.contains('not a descendant') &&
+        h.contains('not a proper descendant')) {
       return true;
     }
     if (s.contains('cannot declare entrypoints') &&

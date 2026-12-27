@@ -309,7 +309,12 @@ final class HsmYamlHighlighter {
   void _highlightFlowEntry(String entry, List<TextSpan> out) {
     final colonIdx = _findMappingColon(entry, 0);
     if (colonIdx < 0) {
-      _emitValueSegment(entry, propKey: null, isTransitionContext: true, out: out);
+      _emitValueSegment(
+        entry,
+        propKey: null,
+        isTransitionContext: true,
+        out: out,
+      );
       return;
     }
 
@@ -446,10 +451,7 @@ final class HsmYamlHighlighter {
 
   TextSpan _span(String text, Color color, {bool italic = false}) => TextSpan(
     text: text,
-    style: TextStyle(
-      color: color,
-      fontStyle: italic ? FontStyle.italic : null,
-    ),
+    style: TextStyle(color: color, fontStyle: italic ? FontStyle.italic : null),
   );
 
   int _findCommentStart(String line) {
@@ -551,7 +553,8 @@ final class HsmYamlHighlighter {
   int _trailingWhitespaceStart(String text) {
     var end = text.length;
     while (end > 0 &&
-        (text.codeUnitAt(end - 1) == 0x20 || text.codeUnitAt(end - 1) == 0x09)) {
+        (text.codeUnitAt(end - 1) == 0x20 ||
+            text.codeUnitAt(end - 1) == 0x09)) {
       end--;
     }
     return end;

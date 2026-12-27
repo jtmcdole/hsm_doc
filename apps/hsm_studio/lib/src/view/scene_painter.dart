@@ -225,7 +225,10 @@ final class ScenePainter extends CustomPainter {
 
   void _drawPillGlow(Canvas canvas, Rect2D rect, String colorHex) {
     final color = _parseHex(colorHex);
-    final rrect = RRect.fromRectAndRadius(_toRect(rect), const Radius.circular(4));
+    final rrect = RRect.fromRectAndRadius(
+      _toRect(rect),
+      const Radius.circular(4),
+    );
     canvas.drawRRect(
       rrect,
       Paint()
@@ -586,10 +589,7 @@ final class ScenePainter extends CustomPainter {
         fontSize: 9.6,
       ),
     );
-    detailTp.paint(
-      canvas,
-      Offset(divX + 5, r.center.dy - detailTp.height / 2),
-    );
+    detailTp.paint(canvas, Offset(divX + 5, r.center.dy - detailTp.height / 2));
   }
 
   void _paintEntrySubRows(Canvas canvas, CardBox card) {
@@ -622,7 +622,10 @@ final class ScenePainter extends CustomPainter {
       strip.width,
       strip.height,
     );
-    canvas.drawRect(rect, Paint()..color = _parseHex(ScenePalette.handlerSurface));
+    canvas.drawRect(
+      rect,
+      Paint()..color = _parseHex(ScenePalette.handlerSurface),
+    );
     canvas.drawLine(
       Offset(rect.left, rect.top),
       Offset(rect.right, rect.top),
@@ -840,9 +843,7 @@ final class ScenePainter extends CustomPainter {
       ..color = wireColor
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = isHighlighted
-          ? wire.strokeWidth + 1.0
-          : wire.strokeWidth;
+      ..strokeWidth = isHighlighted ? wire.strokeWidth + 1.0 : wire.strokeWidth;
 
     switch (wire.strokeStyle) {
       case .solid:
@@ -1062,7 +1063,11 @@ final class ScenePainter extends CustomPainter {
     }
     for (final prim in vectorIconPrimitives(kind)) {
       switch (prim) {
-        case VectorPathPrimitive(:final commands, :final filled, :final strokeWidth):
+        case VectorPathPrimitive(
+          :final commands,
+          :final filled,
+          :final strokeWidth,
+        ):
           final path = _buildVectorPath(commands);
           final paint = Paint()..color = color;
           if (!filled) {
@@ -1190,12 +1195,13 @@ final class ScenePainter extends CustomPainter {
     .terminate => .terminate,
   };
 
-  (VectorIconKind, String) _lifecycleStyle(LifecycleKind kind) => switch (kind) {
-    .entry => (.entryPlay, ScenePalette.wireInitial),
-    .doActivity => (.doRefresh, ScenePalette.wireStandard),
-    .exit => (.exitCross, ScenePalette.wireAbort),
-    .defer => (.deferHourglass, ScenePalette.historyAccent),
-  };
+  (VectorIconKind, String) _lifecycleStyle(LifecycleKind kind) =>
+      switch (kind) {
+        .entry => (.entryPlay, ScenePalette.wireInitial),
+        .doActivity => (.doRefresh, ScenePalette.wireStandard),
+        .exit => (.exitCross, ScenePalette.wireAbort),
+        .defer => (.deferHourglass, ScenePalette.historyAccent),
+      };
 
   String _detailColor(String detail) {
     if (detail.startsWith('/')) return ScenePalette.actionText;
@@ -1215,7 +1221,10 @@ final class ScenePainter extends CustomPainter {
     required TextStyle style,
   }) {
     final tp = _layoutText(text, style);
-    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    tp.paint(
+      canvas,
+      Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+    );
   }
 
   Rect _toRect(Rect2D r) => Rect.fromLTWH(r.left, r.top, r.width, r.height);

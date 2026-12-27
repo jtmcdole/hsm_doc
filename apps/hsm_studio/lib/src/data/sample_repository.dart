@@ -41,7 +41,8 @@ final class SampleRepository {
     SamplePreset(
       id: 'deployment_workflow',
       name: 'DeploymentWorkflow',
-      description: 'PSSM EntryPoint/ExitPoint chains, parallel barrier, and corridor loopbacks.',
+      description:
+          'PSSM EntryPoint/ExitPoint chains, parallel barrier, and corridor loopbacks.',
       yaml: '''machine: DeploymentWorkflow
 initial: idle
 
@@ -122,7 +123,8 @@ states:
     SamplePreset(
       id: 'kitchen_sink',
       name: 'KitchenSink',
-      description: 'All UML/PSSM pseudostates, history defaults, timers, border ports, and parallel sync.',
+      description:
+          'All UML/PSSM pseudostates, history defaults, timers, border ports, and parallel sync.',
       yaml: '''machine: KitchenSink
 initial: boot
 
@@ -225,7 +227,8 @@ states:
     SamplePreset(
       id: 'transition_kinds',
       name: 'TransitionKinds',
-      description: 'Internal, downward local, upward local, and external transitions with lifecycle strip.',
+      description:
+          'Internal, downward local, upward local, and external transitions with lifecycle strip.',
       yaml: '''machine: TransitionKinds
 initial: active
 
@@ -258,7 +261,8 @@ states:
     SamplePreset(
       id: 'choice_and_junction',
       name: 'ChoiceAndJunction',
-      description: 'Dynamic choice branches vs. static chained junction pseudostates.',
+      description:
+          'Dynamic choice branches vs. static chained junction pseudostates.',
       yaml: '''machine: ChoiceAndJunction
 initial: intake
 
@@ -305,7 +309,8 @@ states:
     SamplePreset(
       id: 'fork_and_join',
       name: 'ForkAndJoin',
-      description: 'Fork into orthogonal parallel regions synchronizing at a guarded join barrier.',
+      description:
+          'Fork into orthogonal parallel regions synchronizing at a guarded join barrier.',
       yaml: '''machine: ForkAndJoin
 initial: queued
 
@@ -354,7 +359,8 @@ states:
     SamplePreset(
       id: 'history_shallow_deep',
       name: 'HistoryShallowDeep',
-      description: 'Shallow [H] and deep [H*] border history sockets with default fallback transitions.',
+      description:
+          'Shallow [H] and deep [H*] border history sockets with default fallback transitions.',
       yaml: '''machine: HistoryShallowDeep
 initial: docked
 
@@ -390,7 +396,8 @@ states:
     SamplePreset(
       id: 'parallel_sync_barriers',
       name: 'ParallelSyncBarriers',
-      description: '3-region parallel state with default entry, fan-out entry, barrier exit, and preemptive exit.',
+      description:
+          '3-region parallel state with default entry, fan-out entry, barrier exit, and preemptive exit.',
       yaml: '''machine: ParallelSyncBarriers
 initial: standby
 
@@ -447,7 +454,8 @@ states:
     SamplePreset(
       id: 'corridor_loopbacks',
       name: 'CorridorLoopbacks',
-      description: 'Skip-rank forward wires and multi-lane loopback corridors with ordered West intake bars.',
+      description:
+          'Skip-rank forward wires and multi-lane loopback corridors with ordered West intake bars.',
       yaml: '''machine: CorridorLoopbacks
 initial: stage0
 

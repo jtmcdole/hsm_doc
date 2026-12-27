@@ -136,9 +136,7 @@ final class SvgEncoder {
     }
     if (scene.title case final title? when title.isNotEmpty) {
       final badgeW = _metrics.estimateTextWidth(title, fontSize: 13) + 46;
-      buf.writeln(
-        '  <g class="machine-title" transform="translate(24, 16)">',
-      );
+      buf.writeln('  <g class="machine-title" transform="translate(24, 16)">');
       buf.writeln(
         '    <rect x="0" y="0" width="${_fmt(badgeW)}" '
         'height="28" rx="6" fill="#25282e" stroke="${ScenePalette.cardBorder}" '
@@ -615,9 +613,7 @@ final class SvgEncoder {
   String _handlerSpans(HandlerRow row, {required bool includeInternalPrefix}) {
     final spans = StringBuffer();
     if (includeInternalPrefix) {
-      spans.write(
-        '<tspan fill="${ScenePalette.mutedText}">internal </tspan>',
-      );
+      spans.write('<tspan fill="${ScenePalette.mutedText}">internal </tspan>');
     }
     spans.write(
       '<tspan fill="${ScenePalette.titleText}">${_esc(row.trigger)}</tspan>',
@@ -642,7 +638,10 @@ final class SvgEncoder {
     final TrimmedWireArrow? arrow = wire.hasArrowhead
         ? buildTrimmedWireArrow(runs.last, tipPullback: wire.tipPullback)
         : null;
-    final pathData = _multiRunPathData(runs, trimmedLast: arrow?.strokeSegments);
+    final pathData = _multiRunPathData(
+      runs,
+      trimmedLast: arrow?.strokeSegments,
+    );
     final dashAttr = switch (wire.strokeStyle) {
       .solid => '',
       .localDashed => ' stroke-dasharray="7 3.5"',
@@ -679,7 +678,9 @@ final class SvgEncoder {
 
   void _writeWireLabel(StringBuffer buf, WireLabel label, String chainGroupId) {
     final r = label.rect;
-    buf.writeln('    <g class="wire-label" data-chain="${_esc(chainGroupId)}">');
+    buf.writeln(
+      '    <g class="wire-label" data-chain="${_esc(chainGroupId)}">',
+    );
     buf.writeln(
       '      <rect x="${_fmt(r.left)}" y="${_fmt(r.top)}" '
       'width="${_fmt(r.width)}" height="${_fmt(r.height)}" rx="4" '
@@ -818,7 +819,11 @@ final class SvgEncoder {
     );
     for (final prim in vectorIconPrimitives(kind)) {
       switch (prim) {
-        case VectorPathPrimitive(:final commands, :final filled, :final strokeWidth):
+        case VectorPathPrimitive(
+          :final commands,
+          :final filled,
+          :final strokeWidth,
+        ):
           final d = _vectorPathData(commands);
           if (filled) {
             buf.writeln('        <path d="$d" fill="$color"/>');
@@ -892,12 +897,13 @@ final class SvgEncoder {
     .terminate => .terminate,
   };
 
-  (VectorIconKind, String) _lifecycleStyle(LifecycleKind kind) => switch (kind) {
-    .entry => (.entryPlay, ScenePalette.wireInitial),
-    .doActivity => (.doRefresh, ScenePalette.wireStandard),
-    .exit => (.exitCross, ScenePalette.wireAbort),
-    .defer => (.deferHourglass, ScenePalette.historyAccent),
-  };
+  (VectorIconKind, String) _lifecycleStyle(LifecycleKind kind) =>
+      switch (kind) {
+        .entry => (.entryPlay, ScenePalette.wireInitial),
+        .doActivity => (.doRefresh, ScenePalette.wireStandard),
+        .exit => (.exitCross, ScenePalette.wireAbort),
+        .defer => (.deferHourglass, ScenePalette.historyAccent),
+      };
 
   String _detailColor(String detail) {
     if (detail.startsWith('/')) return ScenePalette.actionText;

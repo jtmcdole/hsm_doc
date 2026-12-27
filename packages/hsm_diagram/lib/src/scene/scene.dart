@@ -125,12 +125,13 @@ final class HandlerRow {
   /// (rendered left-aligned with a left-edge hollow ring `◎`).
   final bool isDownwardLocal;
 
-  /// Horizontal inset from [rect.left] where a downward-local `◎` socket and
-  /// pill start (clears any left-wall `EntryPoint` pills when present).
+  /// Horizontal inset from `[CardBox.rect].left` where a downward-local `◎`
+  /// socket and pill start (clears any left-wall `EntryPoint` pills when
+  /// present).
   final double downwardLocalX;
 
-  /// Horizontal inset from [rect.left] where a shrink-fit internal transition
-  /// pill starts (indented past any downward-local interior lane).
+  /// Horizontal inset from `[CardBox.rect].left` where a shrink-fit internal
+  /// transition pill starts (indented past any downward-local interior lane).
   final double internalLeftX;
 
   /// Whether this row is a relative time-triggered (`after`) timer row
@@ -492,23 +493,13 @@ final class CardBox {
     collapsed: collapsed,
     childCount: childCount,
     lifecycleRect: lifecycleRect?.translate(dx, dy),
-    lifecycleRows: [
-      for (final row in lifecycleRows) row.translate(dx, dy),
-    ],
+    lifecycleRows: [for (final row in lifecycleRows) row.translate(dx, dy)],
     handlerRect: handlerRect?.translate(dx, dy),
-    handlerRows: [
-      for (final row in handlerRows) row.translate(dx, dy),
-    ],
-    borderPills: [
-      for (final pill in borderPills) pill.translate(dx, dy),
-    ],
-    entrySubRows: [
-      for (final sub in entrySubRows) sub.translate(dx, dy),
-    ],
+    handlerRows: [for (final row in handlerRows) row.translate(dx, dy)],
+    borderPills: [for (final pill in borderPills) pill.translate(dx, dy)],
+    entrySubRows: [for (final sub in entrySubRows) sub.translate(dx, dy)],
     dashedDividers: [for (final y in dashedDividers) y + dy],
-    regionBands: [
-      for (final band in regionBands) band.translate(dx, dy),
-    ],
+    regionBands: [for (final band in regionBands) band.translate(dx, dy)],
     sourceKey: sourceKey,
   );
 }

@@ -53,9 +53,7 @@ RankLayout computeRankLayout({
   final declIndex = <String, int>{
     for (var i = 0; i < nodeIds.length; i++) nodeIds[i]: i,
   };
-  final outgoing = <String, List<String>>{
-    for (final id in nodeIds) id: [],
-  };
+  final outgoing = <String, List<String>>{for (final id in nodeIds) id: []};
   for (final edge in edges) {
     if (edge.from != edge.to &&
         nodeSet.contains(edge.from) &&

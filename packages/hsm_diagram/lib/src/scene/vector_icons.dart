@@ -153,7 +153,9 @@ final class CloseCmd extends VectorPathCmd {
 }
 
 /// Returns the immutable 12x12 vector primitives for [kind].
-List<VectorPrimitive> vectorIconPrimitives(VectorIconKind kind) => switch (kind) {
+List<VectorPrimitive> vectorIconPrimitives(
+  VectorIconKind kind,
+) => switch (kind) {
   .parallel => const [
     VectorPathPrimitive([
       MoveCmd(4, 1.8),

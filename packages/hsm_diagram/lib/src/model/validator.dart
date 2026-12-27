@@ -657,7 +657,8 @@ final class HsmValidator {
         Diagnostic(
           severity: .error,
           stateId: ownerId,
-          message: '$context exit point "$exitPort" was not found on any '
+          message:
+              '$context exit point "$exitPort" was not found on any '
               'enclosing ancestor.',
         ),
       );

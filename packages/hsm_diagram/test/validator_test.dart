@@ -29,16 +29,19 @@ states:
     states:
       dup:
 ''');
-      final messages = [
-        for (final d in validator.validate(doc)) d.message,
-      ];
+      final messages = [for (final d in validator.validate(doc)) d.message];
       expect(messages, contains(contains('Duplicate state ID "dup"')));
-      expect(messages, contains(contains('Initial state "ghost" does not exist')));
+      expect(
+        messages,
+        contains(contains('Initial state "ghost" does not exist')),
+      );
       expect(messages, contains(contains('target "missing" does not exist')));
     });
 
-    test('flags invalid border points, initial descendants, and pseudostates', () {
-      final doc = parseHsmYaml('''
+    test(
+      'flags invalid border points, initial descendants, and pseudostates',
+      () {
+        final doc = parseHsmYaml('''
 states:
   leafWithPorts:
     entryPoints:
@@ -64,19 +67,35 @@ states:
     type: fork
     targets: [other]
 ''');
-      final diagnostics = validator.validate(doc);
-      final messages = [for (final d in diagnostics) d.message];
-      expect(messages, contains(contains('cannot declare entryPoints')));
-      expect(messages, contains(contains('cannot use defaultEntry')));
-      expect(messages, contains(contains('is not a descendant')));
-      expect(messages, contains(contains('is not inside "outer"')));
-      expect(messages, contains(contains('not found on any enclosing ancestor')));
-      expect(messages, contains(contains('cannot specify both "entry" and "exit"')));
-      expect(messages, contains(contains('cannot specify "owner" without "exit"')));
-      expect(messages, contains(contains('must define at least one region')));
-      expect(messages, contains(contains('must define at least one branch or else')));
-      expect(messages, contains(contains('must define at least two targets')));
-    });
+        final diagnostics = validator.validate(doc);
+        final messages = [for (final d in diagnostics) d.message];
+        expect(messages, contains(contains('cannot declare entryPoints')));
+        expect(messages, contains(contains('cannot use defaultEntry')));
+        expect(messages, contains(contains('is not a descendant')));
+        expect(messages, contains(contains('is not inside "outer"')));
+        expect(
+          messages,
+          contains(contains('not found on any enclosing ancestor')),
+        );
+        expect(
+          messages,
+          contains(contains('cannot specify both "entry" and "exit"')),
+        );
+        expect(
+          messages,
+          contains(contains('cannot specify "owner" without "exit"')),
+        );
+        expect(messages, contains(contains('must define at least one region')));
+        expect(
+          messages,
+          contains(contains('must define at least one branch or else')),
+        );
+        expect(
+          messages,
+          contains(contains('must define at least two targets')),
+        );
+      },
+    );
 
     test('validates explicit exit owner and entry point declarations', () {
       final doc = parseHsmYaml('''

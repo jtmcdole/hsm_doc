@@ -1,6 +1,18 @@
 name: hsm_diagram
-description: Blender-inspired statechart layout, S-curve router, and SVG renderer.
-version: 0.1.0
+description: >-
+  Pure-Dart .hsm.yaml parser, semantic validator, Blender-style LR/TB
+  statechart layout engine, S-curve corridor router, standalone SVG renderer,
+  and CLI.
+version: 1.0.0
+homepage: https://jtmcdole.github.io/hsm_studio/
+repository: https://github.com/jtmcdole/hsm_doc
+issue_tracker: https://github.com/jtmcdole/hsm_doc/issues
+topics:
+  - state-machine
+  - statechart
+  - diagram
+  - svg
+  - yaml
 resolution: workspace
 
 environment:

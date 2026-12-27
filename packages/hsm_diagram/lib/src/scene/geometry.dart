@@ -364,10 +364,7 @@ List<CubicSegment> trimSegmentsEnd(
     final len = seg.approximateLength();
     if (len > remaining + 0.5) {
       final t = seg.parameterBeforeEnd(remaining);
-      return [
-        for (var j = 0; j < i; j++) segments[j],
-        seg.subsegmentBefore(t),
-      ];
+      return [for (var j = 0; j < i; j++) segments[j], seg.subsegmentBefore(t)];
     }
     remaining -= len;
   }

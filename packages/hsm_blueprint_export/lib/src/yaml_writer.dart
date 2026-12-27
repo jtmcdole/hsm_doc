@@ -45,12 +45,7 @@ String writeHsmYaml(HsmDocument document) {
   return '$buf';
 }
 
-void _writeStateNode(
-  StringBuffer buf,
-  String id,
-  StateNode node,
-  int depth,
-) {
+void _writeStateNode(StringBuffer buf, String id, StateNode node, int depth) {
   final indent = '  ' * depth;
   final childIndent = '  ' * (depth + 1);
   if (_isEmptyLeaf(node)) {
@@ -312,16 +307,7 @@ bool _needsQuoting(String value) {
 
 String _quote(String value) => "'${value.replaceAll("'", "''")}'";
 
-const _reservedWords = {
-  'true',
-  'false',
-  'null',
-  'yes',
-  'no',
-  'on',
-  'off',
-  '~',
-};
+const _reservedWords = {'true', 'false', 'null', 'yes', 'no', 'on', 'off', '~'};
 
 // matches YAML flow indicators, comments, quotes, leading tag/anchor markers, or newlines
 final _unsafeYamlChars = RegExp(r'''[:\[\]{},#&*!|>'"%@`\n\r]''');

@@ -3,6 +3,7 @@
 build/
 pubspec.lock
 coverage/
+doc/api/
 *.iml
 .idea/
 .vscode/

@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: Format, Analyze, Test & Web Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter and Dart
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install workspace dependencies
+        run: flutter pub get
+
+      - name: Format check
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze Dart packages
+        run: dart analyze --fatal-infos packages/hsm_diagram packages/hsm_blueprint_export
+
+      - name: Analyze Flutter studio
+        working-directory: apps/hsm_studio
+        run: flutter analyze --fatal-infos
+
+      - name: Validate dartdoc (hsm_diagram)
+        working-directory: packages/hsm_diagram
+        run: dart doc --dry-run
+
+      - name: Validate dartdoc (hsm_blueprint_export)
+        working-directory: packages/hsm_blueprint_export
+        run: dart doc --dry-run
+
+      - name: Run unit tests (hsm_diagram)
+        working-directory: packages/hsm_diagram
+        run: dart test
+
+      - name: Run unit tests (hsm_blueprint_export)
+        working-directory: packages/hsm_blueprint_export
+        run: dart test
+
+      - name: Run example (hsm_diagram)
+        working-directory: packages/hsm_diagram
+        run: dart run example/main.dart > /dev/null
+
+      - name: Run example (hsm_blueprint_export)
+        working-directory: packages/hsm_blueprint_export
+        run: dart run example/main.dart > /dev/null
+
+      - name: Run widget tests (hsm_studio)
+        working-directory: apps/hsm_studio
+        run: flutter test --no-pub
+
+      - name: Build Flutter Web smoke check (hsm_studio)
+        working-directory: apps/hsm_studio
+        run: flutter build web --release --no-pub

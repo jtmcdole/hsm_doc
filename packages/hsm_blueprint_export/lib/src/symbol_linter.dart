@@ -13,10 +13,7 @@ final class HsmSymbolLinter {
 
   /// Runs all manifest and cross-document symbol lints against [document] and
   /// its [spanIndex].
-  List<StudioDiagnostic> lint(
-    HsmDocument document,
-    SourceSpanIndex spanIndex,
-  ) {
+  List<StudioDiagnostic> lint(HsmDocument document, SourceSpanIndex spanIndex) {
     final diagnostics = <StudioDiagnostic>[];
 
     _lintNamespace(
@@ -75,11 +72,7 @@ final class HsmSymbolLinter {
       return;
     }
 
-    _checkSymbolDrift(
-      label: label,
-      usages: usages,
-      diagnostics: diagnostics,
-    );
+    _checkSymbolDrift(label: label, usages: usages, diagnostics: diagnostics);
   }
 
   void _checkManifestExhaustiveness({
@@ -274,7 +267,9 @@ final class HsmSymbolLinter {
         if (occ.namespace == .event && occ.isHandler) occ.name,
     };
     for (final occ in spanIndex.symbols) {
-      if (occ.namespace == .event && occ.isDefer && !handled.contains(occ.name)) {
+      if (occ.namespace == .event &&
+          occ.isDefer &&
+          !handled.contains(occ.name)) {
         diagnostics.add(
           StudioDiagnostic.atSpan(
             severity: .warning,

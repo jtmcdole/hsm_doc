@@ -395,9 +395,7 @@ final class BorderSpec {
   const BorderSpec({this.isDefaultEntry = false, this.branches = const []});
 
   /// Creates a default-entry `EntryPoint` specification (PSSM Entry 002-A).
-  const BorderSpec.defaultEntry()
-    : isDefaultEntry = true,
-      branches = const [];
+  const BorderSpec.defaultEntry() : isDefaultEntry = true, branches = const [];
 }
 
 /// A relative time-triggered transition (`after`) declared on a state.

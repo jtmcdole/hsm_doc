@@ -320,8 +320,11 @@ final class SourceKeys {
       'state:$qualifiedPath#$field';
 
   /// Event handler key, optionally indexed for multi-branch lists.
-  static String onEvent(String qualifiedPath, String event, {int? branchIndex}) =>
-      branchIndex == null
+  static String onEvent(
+    String qualifiedPath,
+    String event, {
+    int? branchIndex,
+  }) => branchIndex == null
       ? 'state:$qualifiedPath#on:$event'
       : 'state:$qualifiedPath#on:$event#$branchIndex';
 
@@ -436,8 +439,18 @@ final class _YamlSpanIndexer {
     if (!isRoot) {
       _indexBorderPorts(map, qualifiedPath, 'entryPoints', isExit: false);
       _indexBorderPorts(map, qualifiedPath, 'exitPoints', isExit: true);
-      _indexHistoryDefault(map, qualifiedPath, 'shallowHistoryDefault', isDeep: false);
-      _indexHistoryDefault(map, qualifiedPath, 'deepHistoryDefault', isDeep: true);
+      _indexHistoryDefault(
+        map,
+        qualifiedPath,
+        'shallowHistoryDefault',
+        isDeep: false,
+      );
+      _indexHistoryDefault(
+        map,
+        qualifiedPath,
+        'deepHistoryDefault',
+        isDeep: true,
+      );
       _indexPseudostateBranches(map, qualifiedPath);
     }
     _indexChildMap(map, 'states', isRoot ? null : qualifiedPath);
@@ -753,8 +766,9 @@ final class _YamlSpanIndexer {
     final range = _combinedRange(kNode, vNode);
     _entries[defKey] = range;
     _entries[isDeep
-        ? SourceKeys.deepHistory(path)
-        : SourceKeys.shallowHistory(path)] = range;
+            ? SourceKeys.deepHistory(path)
+            : SourceKeys.shallowHistory(path)] =
+        range;
     _indexTransitionSymbols(vNode, defKey);
   }
 
@@ -860,7 +874,9 @@ final class _YamlSpanIndexer {
               ? vSpan.end.line - 1
               : vSpan.end.line)
         : kSpan.end.line;
-    final endLine = rawEndLine < kSpan.start.line ? kSpan.start.line : rawEndLine;
+    final endLine = rawEndLine < kSpan.start.line
+        ? kSpan.start.line
+        : rawEndLine;
     return SourceSpanRange(
       keyLine: kSpan.start.line,
       startLine: kSpan.start.line,
