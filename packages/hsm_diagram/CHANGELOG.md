@@ -1,3 +1,7 @@
+## 1.0.1
+
+ - **FIX**(diagram,studio): move composite trigger trays to top and route cross-boundary wires around obstacles. ([b390c034](https://github.com/jtmcdole/hsm_doc/commit/b390c03460d8521ef3bad772dffdca80cd4dc238dd96afedb32051f014b65797))
+
 ## 1.0.0
 
 Version 1.0.0 is the initial release of `hsm_diagram`, a pure-Dart `.hsm.yaml` statechart parser, semantic validator, Blender-style LR/TB layout and S-curve corridor router, standalone SVG renderer, and CLI.

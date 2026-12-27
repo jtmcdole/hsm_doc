@@ -3,7 +3,7 @@ description: >-
   Pure-Dart .hsm.yaml parser, semantic validator, Blender-style LR/TB
   statechart layout engine, S-curve corridor router, standalone SVG renderer,
   and CLI.
-version: 1.0.0
+version: 1.0.1
 homepage: https://jtmcdole.github.io/hsm_studio/
 repository: https://github.com/jtmcdole/hsm_doc
 issue_tracker: https://github.com/jtmcdole/hsm_doc/issues
