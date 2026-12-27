@@ -115,13 +115,8 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
       kHsmWorkerHarnessSource,
     );
     await ws.writeFileFromText(
-      'lib/__stubs.dart',
-      "part of '__user_blueprint.dart';\n",
-    );
-    await ws.writeFileFromText(
       'lib/__user_blueprint.dart',
       "import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';\n"
-          "part '__stubs.dart';\n"
           "MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>\n"
           "    throw UnimplementedError();\n",
     );
@@ -134,7 +129,7 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
     onProgress?.call('Starting Dart Language Server...');
     final ls = await ws.startLanguageServer();
     final lsp = _WorkerLspClient(ls, workspaceFolder: ws.workspaceFolder);
-    await lsp.initialize();
+    await lsp.initialize(extractCode: kHsmWorkerExtractMainSource);
 
     _sdk = sdk;
     _worker = worker;
@@ -182,48 +177,63 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
     final ws = _workspace!;
     final lsp = _lsp!;
 
-    // Pass 1: analyze user blueprint with empty stubs via Dart LSP.
-    onProgress?.call('Analyzing Dart blueprint (Pass 1)...');
-    await ws.writeFileFromText(
-      'lib/__user_blueprint.dart',
-      prepared.userLibrarySource,
-    );
-    await ws.writeFileFromText('lib/__stubs.dart', prepared.initialStubsSource);
-    final pass1Errors = await lsp.analyze(
-      userCode: prepared.userLibrarySource,
-      stubsCode: prepared.initialStubsSource,
-    );
+    String? appliedStubs = prepared.initialStubsSource.trim().isNotEmpty
+        ? prepared.initialStubsSource
+        : null;
 
-    String? appliedStubs;
-    if (pass1Errors.isNotEmpty) {
-      final stubs = _preprocessor.synthesizePass2Stubs(
-        prepared: prepared,
-        errorLog: pass1Errors.join('\n'),
+    try {
+      // Pass 1: write single-library `lib/__user_blueprint.dart` (already
+      // containing any proactively synthesized same-library `<S>`/`<E>` enums)
+      // and run full semantic LSP analysis on both `__user_blueprint.dart` and
+      // `bin/__extract.dart`.
+      onProgress?.call('Analyzing Dart blueprint (Pass 1)...');
+      await ws.writeFileFromText(
+        'lib/__user_blueprint.dart',
+        prepared.userLibrarySource,
       );
-      if (stubs == null) {
-        return DartBlueprintImportResult(
-          yaml: null,
-          diagnostics: pass1Errors,
-          dartVersion: _dartVersion,
-        );
-      }
-
-      // Pass 2: write synthesized missing enum/symbol stubs & re-analyze.
-      onProgress?.call('Synthesizing missing enum/symbol stubs (Pass 2)...');
-      appliedStubs = stubs;
-      await ws.writeFileFromText('lib/__stubs.dart', stubs);
-      final pass2Errors = await lsp.analyze(
+      final pass1Errors = await lsp.analyze(
         userCode: prepared.userLibrarySource,
-        stubsCode: stubs,
+        extractCode: kHsmWorkerExtractMainSource,
       );
-      if (pass2Errors.isNotEmpty) {
-        return DartBlueprintImportResult(
-          yaml: null,
-          diagnostics: pass2Errors,
-          synthesizedStubs: stubs,
-          dartVersion: _dartVersion,
+
+      if (pass1Errors.isNotEmpty) {
+        final stubs = _preprocessor.synthesizePass2Stubs(
+          prepared: prepared,
+          errorLog: pass1Errors.join('\n'),
         );
+        if (stubs == null) {
+          throw BlueprintImportException(
+            diagnostics: pass1Errors,
+            synthesizedStubs: appliedStubs,
+            dartVersion: _dartVersion,
+          );
+        }
+
+        // Pass 2: rebuild single-library `lib/__user_blueprint.dart` with
+        // same-library synthesized stubs and gate compilation on Pass-2 errors.
+        onProgress?.call('Synthesizing missing enum/symbol stubs (Pass 2)...');
+        appliedStubs = stubs;
+        final pass2Source = prepared.withSameLibraryStubs(stubs);
+        await ws.writeFileFromText('lib/__user_blueprint.dart', pass2Source);
+        final pass2Errors = await lsp.analyze(
+          userCode: pass2Source,
+          extractCode: kHsmWorkerExtractMainSource,
+        );
+        if (pass2Errors.isNotEmpty) {
+          throw BlueprintImportException(
+            diagnostics: pass2Errors,
+            synthesizedStubs: appliedStubs,
+            dartVersion: _dartVersion,
+          );
+        }
       }
+    } on BlueprintImportException catch (e) {
+      return DartBlueprintImportResult(
+        yaml: null,
+        diagnostics: e.diagnostics,
+        synthesizedStubs: e.synthesizedStubs,
+        dartVersion: e.dartVersion,
+      );
     }
 
     // Compile & execute inside the console sandbox now that analysis is clean.
@@ -369,18 +379,19 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
 }
 
 /// Minimal JSON-RPC 2.0 LSP client over [LanguageServer.languageServerChannel]
-/// for fast Pass-1 and Pass-2 Dart static analysis inside the WebWorker.
+/// for race-free Pass-1 and Pass-2 Dart static analysis inside the WebWorker.
 final class _WorkerLspClient {
   final LanguageServer _server;
   final String _workspaceFolder;
 
   int _nextId = 1;
   int _docVersion = 0;
+  bool _isAnalyzing = false;
+  int _statusSequence = 0;
   final Set<String> _openedUris = {};
   final Map<int, Completer<Map<String, Object?>>> _pending = {};
   final Map<String, List<String>> _latestErrorsByUri = {};
-  final Map<String, int> _latestVersionByUri = {};
-  final List<void Function()> _diagnosticListeners = [];
+  final List<void Function()> _statusListeners = [];
   StreamSubscription<Object?>? _sub;
 
   _WorkerLspClient(this._server, {required this._workspaceFolder}) {
@@ -394,7 +405,7 @@ final class _WorkerLspClient {
     return 'file://$folder/$relativePath';
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize({required String extractCode}) async {
     final rootUri = 'file://$_workspaceFolder';
     await _sendRequest('initialize', {
       'processId': null,
@@ -410,27 +421,45 @@ final class _WorkerLspClient {
       ],
     });
     _sendNotification('initialized', const <String, Object?>{});
+
+    // Open `bin/__extract.dart` once so diagnostics on the entrypoint are
+    // published alongside `lib/__user_blueprint.dart`, and wait for initial
+    // background analysis to settle before Pass 1 begins.
+    final extractUri = _fileUri('bin/__extract.dart');
+    _syncDocument(extractUri, extractCode, ++_docVersion);
+    await _waitForSemanticAnalysis(
+      uris: [extractUri],
+      initialStatusSequence: _statusSequence,
+    );
   }
 
-  /// Syncs `lib/__stubs.dart` and `lib/__user_blueprint.dart` to the Dart
-  /// analysis server and returns formatted error diagnostics (severity == 1).
+  /// Syncs `lib/__user_blueprint.dart` (and ensures `bin/__extract.dart` is
+  /// tracked) to the Dart analysis server, waits for full semantic analysis to
+  /// finish (`semanticTokens/full` + `$/analyzerStatus { isAnalyzing: false }`),
+  /// and returns all severity-1 error diagnostics across both files.
   Future<List<String>> analyze({
     required String userCode,
-    required String stubsCode,
+    required String extractCode,
   }) async {
     final userUri = _fileUri('lib/__user_blueprint.dart');
-    final stubsUri = _fileUri('lib/__stubs.dart');
+    final extractUri = _fileUri('bin/__extract.dart');
+    final seqBeforeSync = _statusSequence;
     final targetVersion = ++_docVersion;
 
-    _syncDocument(stubsUri, stubsCode, targetVersion);
+    if (!_openedUris.contains(extractUri)) {
+      _syncDocument(extractUri, extractCode, targetVersion);
+    }
     _syncDocument(userUri, userCode, targetVersion);
 
-    // Wait for `publishDiagnostics` matching `targetVersion` on `userUri`.
-    await _waitForVersion(userUri, targetVersion);
-    // Allow a brief microtask/frame tick for `stubsUri` diagnostics if any.
-    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await _waitForSemanticAnalysis(
+      uris: [userUri, extractUri],
+      initialStatusSequence: seqBeforeSync,
+    );
 
-    return [...?_latestErrorsByUri[userUri], ...?_latestErrorsByUri[stubsUri]];
+    return [
+      ...?_latestErrorsByUri[userUri],
+      ...?_latestErrorsByUri[extractUri],
+    ];
   }
 
   void _syncDocument(String uri, String text, int version) {
@@ -453,31 +482,52 @@ final class _WorkerLspClient {
     }
   }
 
-  Future<void> _waitForVersion(String uri, int targetVersion) async {
-    if ((_latestVersionByUri[uri] ?? -1) >= targetVersion) return;
+  Future<void> _waitForSemanticAnalysis({
+    required List<String> uris,
+    required int initialStatusSequence,
+  }) async {
+    // Requesting `semanticTokens/full` forces the Dart Analysis Server to
+    // perform full semantic resolution (unlike syntax-only `documentSymbol`).
+    for (final uri in uris) {
+      try {
+        await _sendRequest('textDocument/semanticTokens/full', {
+          'textDocument': {'uri': uri},
+        }).timeout(const Duration(seconds: 25), onTimeout: () => const {});
+      } on Object {
+        // Continue and rely on analyzer idle status below.
+      }
+    }
 
+    // Wait for `$/analyzerStatus { isAnalyzing: false }` if the server is
+    // still analyzing or starts a follow-up diagnostic publish pass right after
+    // semanticTokens completes.
+    if (_isAnalyzing) {
+      await _waitUntilIdle();
+    } else if (_statusSequence == initialStatusSequence) {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (_isAnalyzing) {
+        await _waitUntilIdle();
+      }
+    }
+  }
+
+  Future<void> _waitUntilIdle() async {
+    if (!_isAnalyzing) return;
     final completer = Completer<void>();
     void check() {
-      if (!completer.isCompleted &&
-          (_latestVersionByUri[uri] ?? -1) >= targetVersion) {
+      if (!completer.isCompleted && !_isAnalyzing) {
         completer.complete();
       }
     }
 
-    _diagnosticListeners.add(check);
+    _statusListeners.add(check);
     try {
-      // Also send a cheap documentSymbol request to act as an analysis barrier
-      // in case the server elides a duplicate empty publishDiagnostics event.
-      final barrier = _sendRequest('textDocument/documentSymbol', {
-        'textDocument': {'uri': uri},
-      }).then((_) => Future<void>.delayed(const Duration(milliseconds: 80)));
-
-      await Future.any<void>([
-        completer.future,
-        barrier,
-      ]).timeout(const Duration(seconds: 20), onTimeout: () {});
+      await completer.future.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () {},
+      );
     } finally {
-      _diagnosticListeners.remove(check);
+      _statusListeners.remove(check);
     }
   }
 
@@ -529,13 +579,27 @@ final class _WorkerLspClient {
       return;
     }
 
-    // Server notification.
+    if (method == r'$/analyzerStatus') {
+      final params = raw['params'];
+      if (params is Map<Object?, Object?>) {
+        final analyzing = params['isAnalyzing'];
+        if (analyzing is bool) {
+          _isAnalyzing = analyzing;
+          _statusSequence++;
+          for (final listener in List<void Function()>.of(_statusListeners)) {
+            listener();
+          }
+        }
+      }
+      return;
+    }
+
+    // Server diagnostic notification.
     if (method == 'textDocument/publishDiagnostics') {
       final params = raw['params'];
       if (params is! Map<Object?, Object?>) return;
       final uri = params['uri'];
       if (uri is! String) return;
-      final version = params['version'];
       final rawDiags = params['diagnostics'];
       final errors = <String>[];
       if (rawDiags is List<Object?>) {
@@ -553,12 +617,8 @@ final class _WorkerLspClient {
         }
       }
       _latestErrorsByUri[uri] = errors;
-      if (version is num) {
-        _latestVersionByUri[uri] = version.toInt();
-      } else {
-        _latestVersionByUri[uri] = _docVersion;
-      }
-      for (final listener in List<void Function()>.of(_diagnosticListeners)) {
+      _statusSequence++;
+      for (final listener in List<void Function()>.of(_statusListeners)) {
         listener();
       }
     }

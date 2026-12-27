@@ -146,6 +146,7 @@ final class _CodegenContext {
   final Map<String, List<String>> _joinAncestorsById = {};
 
   final Map<String, _InferredFieldType> _exprFields = {};
+  final Map<String, String> _exprFieldMemberByRaw = {};
   final Map<String, _HookMethod> _guardMethods = {};
   final Map<String, _HookMethod> _actionMethods = {};
   final Map<String, _HookMethod> _activityMethods = {};
@@ -153,7 +154,7 @@ final class _CodegenContext {
   final Map<String, String> _guardMethodKeyToMember = {};
   final Map<String, String> _actionMethodKeyToMember = {};
   final Map<String, String> _activityMethodKeyToMember = {};
-  final Map<String, _ParsedGuardExpr> _parsedGuardExprs = {};
+  final Map<String, String> _resolvedGuardExprs = {};
 
   _CodegenContext(this.doc, this.options) {
     final rawPrefix = options.classNamePrefix ?? doc.machine ?? 'StateMachine';
@@ -426,68 +427,138 @@ final class _CodegenContext {
 
     walk(doc.isParallelRoot ? doc.regions : doc.states);
 
-    // First scan expression guards so free variables reserve their names
-    // before bare guard/action methods are allocated.
+    // First scan expression guards so free variables reserve their public
+    // getter names before bare guard/action methods are allocated.
+    final parsedGuards = <String, _ParsedGuardExpr>{};
+    final exprRawIdents = <String>[];
+    final exprRawIdentTypes = <String, _InferredFieldType>{};
     for (final item in rawGuards) {
-      if (_isValidDartIdent(item.raw)) continue;
+      final norm = _stripConventionalCallbackReceiver(item.raw);
+      if (_isValidDartIdent(norm)) continue;
       final parsed = _tryParseGuardExpression(item.raw);
       if (parsed != null) {
-        _parsedGuardExprs[item.raw] = parsed;
+        parsedGuards[item.raw] = parsed;
         for (final MapEntry(:key, :value) in parsed.inferredTypes.entries) {
-          final existing = _exprFields[key];
-          _exprFields[key] = existing == null
+          if (!exprRawIdentTypes.containsKey(key)) {
+            exprRawIdents.add(key);
+          }
+          final existing = exprRawIdentTypes[key];
+          exprRawIdentTypes[key] = existing == null
               ? value
               : _mergeFieldTypes(existing, value);
-          _usedHookMemberNames.add(key);
         }
       }
     }
 
-    // Bare guards: if the identifier already exists as an expression field
-    // (e.g. `guard: sensorOk` alongside `guard: '!sensorOk'`), promote it to
-    // a getter on hooks rather than emitting a colliding method.
+    // Allocate public getter names for expression guard identifiers
+    // deterministically: non-underscore identifiers first so `foo` keeps `foo`
+    // and a colliding `_foo` becomes `foo2`.
+    for (final rawIdent in _publicFirstOrder(exprRawIdents)) {
+      final preferred = _sanitizePublicHookIdent(rawIdent, fallback: 'flag');
+      final member = _uniqueCamelIdent(preferred, _usedHookMemberNames);
+      _exprFieldMemberByRaw[rawIdent] = member;
+      _exprFields[member] = exprRawIdentTypes[rawIdent]!;
+    }
+    for (final MapEntry(key: rawGuard, value: parsed) in parsedGuards.entries) {
+      _resolvedGuardExprs[rawGuard] = parsed.render(_exprFieldMemberByRaw);
+    }
+
+    // Bare guards: if the normalized identifier already exists as an expression
+    // field (e.g. `guard: sensorOk` alongside `guard: '!sensorOk'`), promote it
+    // to a bool getter on hooks rather than emitting a colliding method.
+    final bareGuardArities = <String, _CallbackArity>{};
+    final bareGuardComments = <String, String?>{};
+    final bareGuardKeys = <String>[];
     for (final item in rawGuards) {
-      if (_isValidDartIdent(item.raw)) {
-        if (_exprFields.containsKey(item.raw)) {
-          _exprFields[item.raw] = _mergeFieldTypes(
-            _exprFields[item.raw]!,
+      final norm = _stripConventionalCallbackReceiver(item.raw);
+      if (_isValidDartIdent(norm)) {
+        if (_exprFieldMemberByRaw[norm] case final fieldMember?) {
+          _exprFields[fieldMember] = _mergeFieldTypes(
+            _exprFields[fieldMember]!,
             .boolType,
           );
           continue;
         }
-        _registerGuardMethod(item.raw, item.arity);
-      } else if (!_parsedGuardExprs.containsKey(item.raw)) {
-        _registerGuardMethod(
-          item.raw,
-          item.arity,
-          comment: 'Guard expression: ${item.raw}',
-        );
+        if (!bareGuardArities.containsKey(norm)) {
+          bareGuardKeys.add(norm);
+          bareGuardArities[norm] = item.arity;
+        } else {
+          bareGuardArities[norm] = _widenArity(
+            bareGuardArities[norm]!,
+            item.arity,
+          );
+        }
+      } else if (!parsedGuards.containsKey(item.raw)) {
+        if (!bareGuardArities.containsKey(item.raw)) {
+          bareGuardKeys.add(item.raw);
+          bareGuardArities[item.raw] = item.arity;
+          bareGuardComments[item.raw] = 'Guard expression: ${item.raw}';
+        } else {
+          bareGuardArities[item.raw] = _widenArity(
+            bareGuardArities[item.raw]!,
+            item.arity,
+          );
+        }
       }
     }
-
-    for (final item in rawActions) {
-      _registerActionMethod(item.raw, item.arity);
+    for (final key in _publicFirstOrder(bareGuardKeys)) {
+      _registerGuardMethod(
+        key,
+        bareGuardArities[key]!,
+        comment: bareGuardComments[key],
+      );
     }
 
+    final actionArities = <String, _CallbackArity>{};
+    final actionKeys = <String>[];
+    for (final item in rawActions) {
+      final key = _stripConventionalCallbackReceiver(item.raw);
+      if (!actionArities.containsKey(key)) {
+        actionKeys.add(key);
+        actionArities[key] = item.arity;
+      } else {
+        actionArities[key] = _widenArity(actionArities[key]!, item.arity);
+      }
+    }
+    for (final key in _publicFirstOrder(actionKeys)) {
+      _registerActionMethod(key, actionArities[key]!);
+    }
+
+    final activityKeys = <String>[];
+    final seenActivities = <String>{};
     for (final raw in rawActivities) {
-      _registerActivityMethod(raw);
+      final key = _stripConventionalCallbackReceiver(raw);
+      if (seenActivities.add(key)) {
+        activityKeys.add(key);
+      }
+    }
+    for (final key in _publicFirstOrder(activityKeys)) {
+      _registerActivityMethod(key);
     }
   }
 
+  _CallbackArity _widenArity(_CallbackArity a, _CallbackArity b) =>
+      a == b ? a : .both;
+
+  List<String> _publicFirstOrder(List<String> keys) => [
+    for (final k in keys)
+      if (!k.startsWith('_')) k,
+    for (final k in keys)
+      if (k.startsWith('_')) k,
+  ];
+
   void _registerGuardMethod(
-    String raw,
+    String key,
     _CallbackArity arity, {
     String? comment,
   }) {
-    if (_guardMethodKeyToMember[raw] case final memberName?) {
+    if (_guardMethodKeyToMember[key] case final memberName?) {
       _guardMethods[memberName]!.widenArity(arity);
       return;
     }
-    final preferred = _isValidDartIdent(raw)
-        ? raw
-        : _sanitizeLowerIdent(raw, fallback: 'checkGuard');
-    final name = _uniqueIdent(preferred, _usedHookMemberNames);
-    _guardMethodKeyToMember[raw] = name;
+    final preferred = _sanitizePublicHookIdent(key, fallback: 'checkGuard');
+    final name = _uniqueCamelIdent(preferred, _usedHookMemberNames);
+    _guardMethodKeyToMember[key] = name;
     _guardMethods[name] = _HookMethod(
       name: name,
       isGuard: true,
@@ -497,40 +568,36 @@ final class _CodegenContext {
     );
   }
 
-  void _registerActionMethod(String raw, _CallbackArity arity) {
-    if (_actionMethodKeyToMember[raw] case final memberName?) {
+  void _registerActionMethod(String key, _CallbackArity arity) {
+    if (_actionMethodKeyToMember[key] case final memberName?) {
       _actionMethods[memberName]!.widenArity(arity);
       return;
     }
-    final isIdent = _isValidDartIdent(raw);
-    final preferred = isIdent
-        ? raw
-        : _sanitizeLowerIdent(raw, fallback: 'runAction');
-    final name = _uniqueIdent(preferred, _usedHookMemberNames);
-    _actionMethodKeyToMember[raw] = name;
+    final isIdent = _isValidDartIdent(key);
+    final preferred = _sanitizePublicHookIdent(key, fallback: 'runAction');
+    final name = _uniqueCamelIdent(preferred, _usedHookMemberNames);
+    _actionMethodKeyToMember[key] = name;
     _actionMethods[name] = _HookMethod(
       name: name,
       isGuard: false,
       isActivity: false,
       arity: arity,
-      comment: isIdent ? null : 'Action: $raw',
+      comment: isIdent ? null : 'Action: $key',
     );
   }
 
-  void _registerActivityMethod(String raw) {
-    if (_activityMethodKeyToMember.containsKey(raw)) return;
-    final isIdent = _isValidDartIdent(raw);
-    final preferred = isIdent
-        ? raw
-        : _sanitizeLowerIdent(raw, fallback: 'runActivity');
-    final name = _uniqueIdent(preferred, _usedHookMemberNames);
-    _activityMethodKeyToMember[raw] = name;
+  void _registerActivityMethod(String key) {
+    if (_activityMethodKeyToMember.containsKey(key)) return;
+    final isIdent = _isValidDartIdent(key);
+    final preferred = _sanitizePublicHookIdent(key, fallback: 'runActivity');
+    final name = _uniqueCamelIdent(preferred, _usedHookMemberNames);
+    _activityMethodKeyToMember[key] = name;
     _activityMethods[name] = _HookMethod(
       name: name,
       isGuard: false,
       isActivity: true,
       arity: .zero,
-      comment: isIdent ? null : 'Activity: $raw',
+      comment: isIdent ? null : 'Activity: $key',
     );
   }
 
@@ -596,32 +663,24 @@ final class _CodegenContext {
     buf.writeln('abstract interface class $hooksInterfaceName {');
 
     for (final MapEntry(:key, :value) in _exprFields.entries) {
-      if (!key.startsWith('_')) {
-        buf.writeln('  /// Guard state value `$key`.');
-      }
+      buf.writeln('  /// Guard state value `$key`.');
       buf.writeln('  ${value.dartType} get $key;');
     }
 
     for (final method in _guardMethods.values) {
-      if (!method.name.startsWith('_')) {
-        buf.writeln('  /// ${method.comment ?? 'Guard `${method.name}`.'}');
-      }
+      buf.writeln('  /// ${method.comment ?? 'Guard `${method.name}`.'}');
       buf.writeln('  bool ${method.name}(${_paramsFor(method.arity)});');
     }
 
     for (final method in _actionMethods.values) {
-      if (!method.name.startsWith('_')) {
-        buf.writeln('  /// ${method.comment ?? 'Callback `${method.name}`.'}');
-      }
+      buf.writeln('  /// ${method.comment ?? 'Callback `${method.name}`.'}');
       buf.writeln('  void ${method.name}(${_paramsFor(method.arity)});');
     }
 
     for (final method in _activityMethods.values) {
-      if (!method.name.startsWith('_')) {
-        buf.writeln(
-          '  /// ${method.comment ?? 'Ongoing activity `${method.name}`.'}',
-        );
-      }
+      buf.writeln(
+        '  /// ${method.comment ?? 'Ongoing activity `${method.name}`.'}',
+      );
       buf.writeln('  Future<void> ${method.name}(CancellationToken token);');
     }
 
@@ -632,18 +691,13 @@ final class _CodegenContext {
     buf.writeln(
       'final class $defaultHooksName implements $hooksInterfaceName {',
     );
-    if (_exprFields.isEmpty) {
-      buf.writeln('  /// Creates default no-op hooks.');
-      buf.writeln('  const $defaultHooksName();');
-    } else {
-      buf.writeln('  /// Creates default hooks with initial guard values.');
-      buf.writeln('  $defaultHooksName();');
-    }
+    buf.writeln('  /// Creates default no-op hooks.');
+    buf.writeln('  const $defaultHooksName();');
 
     for (final MapEntry(:key, :value) in _exprFields.entries) {
       buf.writeln();
       buf.writeln('  @override');
-      buf.writeln('  ${value.dartType} $key = ${value.defaultValue};');
+      buf.writeln('  ${value.dartType} get $key => ${value.defaultValue};');
     }
 
     for (final method in _guardMethods.values) {
@@ -686,10 +740,7 @@ final class _CodegenContext {
       );
       buf.writeln('  $hooksInterfaceName? customHooks,');
       buf.writeln(']) {');
-      final defaultCtor = _exprFields.isEmpty
-          ? 'const $defaultHooksName()'
-          : '$defaultHooksName()';
-      buf.writeln('  final hooks = customHooks ?? $defaultCtor;');
+      buf.writeln('  final hooks = customHooks ?? const $defaultHooksName();');
       buf.writeln('  return MachineBlueprint<$stateEnumName, $eventEnumName>(');
     } else {
       buf.writeln(
@@ -1211,7 +1262,7 @@ final class _CodegenContext {
       if (b.owner case final owner?) 'owner: ${_stateRef(owner)}',
       if (b.guard case final guard?) 'guard: ${_guardExpr(guard, .event)}',
       if (b.action case final action?) 'action: ${_actionExpr(action)}',
-      if (!isExit && b.kind == .external) 'kind: .external',
+      if (isExit && b.kind == .external) 'kind: .external',
       if (b.history != .none) 'history: .${b.history.name}',
     ];
     return '.to(${args.join(', ')})';
@@ -1299,25 +1350,29 @@ final class _CodegenContext {
 
   String _guardExpr(String raw, _CallbackArity arity) {
     final trimmed = raw.trim();
-    if (_parsedGuardExprs[trimmed] case final parsed?) {
+    if (_resolvedGuardExprs[trimmed] case final rewritten?) {
       final params = arity == .zero ? '()' : '(_, _)';
-      return '$params => ${parsed.rewritten}';
+      return '$params => $rewritten';
     }
-    if (_exprFields.containsKey(trimmed)) {
+    final norm = _stripConventionalCallbackReceiver(trimmed);
+    if (_exprFieldMemberByRaw[norm] case final fieldMember?) {
       final params = arity == .zero ? '()' : '(_, _)';
-      return '$params => hooks.$trimmed';
+      return '$params => hooks.$fieldMember';
     }
-    final member = _guardMethodKeyToMember[trimmed]!;
+    final member =
+        _guardMethodKeyToMember[norm] ?? _guardMethodKeyToMember[trimmed]!;
     return 'hooks.$member';
   }
 
   String _actionExpr(String raw) {
-    final member = _actionMethodKeyToMember[raw.trim()]!;
+    final key = _stripConventionalCallbackReceiver(raw.trim());
+    final member = _actionMethodKeyToMember[key]!;
     return 'hooks.$member';
   }
 
   String _activityExpr(String raw) {
-    final member = _activityMethodKeyToMember[raw.trim()]!;
+    final key = _stripConventionalCallbackReceiver(raw.trim());
+    final member = _activityMethodKeyToMember[key]!;
     return 'hooks.$member';
   }
 }
@@ -1354,20 +1409,36 @@ final class _ExprTok {
 }
 
 final class _ParsedGuardExpr {
-  final String rewritten;
+  final String _template;
+  final List<String> _placeholderIdents;
   final Map<String, _InferredFieldType> inferredTypes;
 
-  const _ParsedGuardExpr(this.rewritten, this.inferredTypes);
+  const _ParsedGuardExpr(
+    this._template,
+    this._placeholderIdents,
+    this.inferredTypes,
+  );
+
+  String render(Map<String, String> memberByRawIdent) {
+    var out = _template;
+    for (var i = 0; i < _placeholderIdents.length; i++) {
+      final raw = _placeholderIdents[i];
+      final member = memberByRawIdent[raw] ?? raw;
+      out = out.replaceAll('\x00HSM_ID_$i\x00', 'hooks.$member');
+    }
+    return out;
+  }
 }
 
 _ParsedGuardExpr? _tryParseGuardExpression(String source) {
-  final tokens = _tokenizeGuardExpr(source);
+  final stripped = _stripConventionalReceiversInExpr(source);
+  final tokens = _tokenizeGuardExpr(stripped);
   if (tokens == null || tokens.length <= 1) return null;
   final parser = _GuardExprParser(tokens);
   final expr = parser.parse();
   if (expr == null || !parser.atEnd) return null;
   if (parser.inferredTypes.isEmpty && !parser.sawLiteralBool) return null;
-  return _ParsedGuardExpr(expr, parser.inferredTypes);
+  return _ParsedGuardExpr(expr, parser.placeholderIdents, parser.inferredTypes);
 }
 
 List<_ExprTok>? _tokenizeGuardExpr(String source) {
@@ -1503,6 +1574,7 @@ final class _ExprNode {
 final class _GuardExprParser {
   final List<_ExprTok> tokens;
   int pos = 0;
+  final List<String> placeholderIdents = [];
   final Map<String, _InferredFieldType> inferredTypes = {};
   bool sawLiteralBool = false;
 
@@ -1671,7 +1743,9 @@ final class _GuardExprParser {
     switch (tok.kind) {
       case .ident:
         pos++;
-        return _ExprNode('hooks.${tok.text}', bareIdent: tok.text);
+        final idx = placeholderIdents.length;
+        placeholderIdents.add(tok.text);
+        return _ExprNode('\x00HSM_ID_$idx\x00', bareIdent: tok.text);
       case .intLit:
         pos++;
         return _ExprNode(tok.text, type: .intType);
@@ -1766,6 +1840,97 @@ bool _isValidDartIdent(String s) =>
     _validDartIdentPattern.hasMatch(s) && !_dartReservedWords.contains(s);
 
 final _validDartIdentPattern = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+final _conventionalCallbackReceiverPattern = RegExp(
+  r'^(?:(?:hooks|customHooks|_hooks|context|ctx|this)\.)+([A-Za-z_][A-Za-z0-9_]*)$',
+);
+
+final _conventionalExprReceiverPrefix = RegExp(
+  r'(?:(?:hooks|customHooks|_hooks|context|ctx|this)\.)+',
+);
+
+String _stripConventionalCallbackReceiver(String raw) {
+  final trimmed = raw.trim();
+  final match = _conventionalCallbackReceiverPattern.firstMatch(trimmed);
+  return match != null ? match.group(1)! : trimmed;
+}
+
+String _stripConventionalReceiversInExpr(String expr) {
+  final buf = StringBuffer();
+  var i = 0;
+  final n = expr.length;
+  while (i < n) {
+    final ch = expr[i];
+    if (ch == "'" || ch == '"') {
+      final quote = ch;
+      buf.write(ch);
+      i++;
+      while (i < n && expr[i] != quote) {
+        if (expr[i] == r'\' && i + 1 < n) {
+          buf.write(expr[i]);
+          buf.write(expr[i + 1]);
+          i += 2;
+          continue;
+        }
+        buf.write(expr[i]);
+        i++;
+      }
+      if (i < n) {
+        buf.write(expr[i]);
+        i++;
+      }
+      continue;
+    }
+    final prevOk =
+        i == 0 ||
+        (expr[i - 1] != '.' &&
+            !_isIdentPart(expr[i - 1]) &&
+            expr[i - 1] != r'$');
+    if (prevOk) {
+      final match = _conventionalExprReceiverPrefix.matchAsPrefix(expr, i);
+      if (match != null && match.end < n && _isIdentStart(expr[match.end])) {
+        i = match.end;
+        continue;
+      }
+    }
+    buf.write(ch);
+    i++;
+  }
+  return '$buf';
+}
+
+String _sanitizePublicHookIdent(String raw, {required String fallback}) {
+  final strippedReceiver = _stripConventionalCallbackReceiver(raw);
+  if (_validDartIdentPattern.hasMatch(strippedReceiver)) {
+    final noLeadingUnderscores = strippedReceiver.replaceFirst(
+      RegExp(r'^_+'),
+      '',
+    );
+    if (noLeadingUnderscores.isEmpty || _isDigit(noLeadingUnderscores[0])) {
+      return '$fallback$noLeadingUnderscores';
+    }
+    if (_dartReservedWords.contains(noLeadingUnderscores)) {
+      return '${noLeadingUnderscores}Hook';
+    }
+    return noLeadingUnderscores;
+  }
+  final lower = _sanitizeLowerIdent(
+    strippedReceiver,
+    fallback: fallback,
+  ).replaceFirst(RegExp(r'^_+'), '');
+  if (lower.isEmpty || _isDigit(lower[0])) return '$fallback$lower';
+  if (_dartReservedWords.contains(lower)) return '${lower}Hook';
+  return lower;
+}
+
+String _uniqueCamelIdent(String candidate, Set<String> used) {
+  if (used.add(candidate)) return candidate;
+  var suffix = 2;
+  while (!used.add('$candidate$suffix')) {
+    suffix++;
+  }
+  return '$candidate$suffix';
+}
 
 String _sanitizeLowerIdent(String raw, {String fallback = 'item'}) {
   final trimmed = raw.trim();

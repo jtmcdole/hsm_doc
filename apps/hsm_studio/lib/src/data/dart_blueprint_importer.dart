@@ -16,6 +16,45 @@ import 'dart_blueprint_importer_stub.dart'
     if (dart.library.js_interop) 'dart_blueprint_importer_web.dart'
     as platform;
 
+/// Exception thrown when a pasted Dart blueprint still has analyzer errors
+/// after stub synthesis, preventing broken code from reaching DDC compilation.
+final class BlueprintImportException implements Exception {
+  /// Exact Dart analyzer error messages (including `file:line:col`).
+  final List<String> diagnostics;
+
+  /// Synthesized stub declarations attempted in `lib/__user_blueprint.dart`, if
+  /// any.
+  final String? synthesizedStubs;
+
+  /// Dart SDK version reported by the loaded `worker.wasm` runtime, if known.
+  final String? dartVersion;
+
+  /// Creates a [BlueprintImportException].
+  const BlueprintImportException({
+    required this.diagnostics,
+    this.synthesizedStubs,
+    this.dartVersion,
+  });
+
+  @override
+  String toString() {
+    final buf = StringBuffer('BlueprintImportException: ');
+    if (diagnostics.isEmpty) {
+      buf.write('Dart blueprint analysis failed.');
+    } else {
+      buf.writeln('Dart blueprint analysis failed with errors:');
+      for (final diag in diagnostics) {
+        buf.writeln('  $diag');
+      }
+    }
+    if (synthesizedStubs case final stubs? when stubs.trim().isNotEmpty) {
+      buf.writeln('Synthesized stubs:');
+      buf.write(stubs.trim());
+    }
+    return '$buf';
+  }
+}
+
 /// Result of importing pasted Dart `MachineBlueprint` code via the client-side
 /// `package:dartpad` WebAssembly worker.
 final class DartBlueprintImportResult {

@@ -91,11 +91,21 @@ void main() {
 
 /// Prepared virtual workspace sources derived from pasted Dart code.
 final class PreparedDartImport {
-  /// Rewritten user library source written to `lib/__user_blueprint.dart`.
+  /// Complete single-library source written to `lib/__user_blueprint.dart` for
+  /// Pass 1 (includes proactively synthesized same-library enum stubs when
+  /// `<S>` / `<E>` / `<Ent>` / `<Ext>` are undeclared).
   final String userLibrarySource;
 
-  /// Initial stub file written to `lib/__stubs.dart` (empty on Pass 1).
+  /// User library source before any synthesized stubs are appended (used to
+  /// rebuild a clean single-library `lib/__user_blueprint.dart` on Pass 2).
+  final String baseUserLibrarySource;
+
+  /// Same-library stubs synthesized proactively during `prepare()` (empty when
+  /// all blueprint type arguments were already declared by the user).
   final String initialStubsSource;
+
+  /// Proactively synthesized enum names and their collected members.
+  final Map<String, Set<String>> proactiveEnums;
 
   /// Blueprint type arguments detected on `(Port)?MachineBlueprint<...>`, if any.
   final ({String? state, String? event, String? entry, String? exit})
@@ -110,16 +120,27 @@ final class PreparedDartImport {
   /// Creates a [PreparedDartImport].
   const PreparedDartImport({
     required this.userLibrarySource,
+    required this.baseUserLibrarySource,
     required this.initialStubsSource,
+    required this.proactiveEnums,
     required this.blueprintTypeArgs,
     required this.declaredTypes,
     required this.extractedLabels,
   });
+
+  /// Returns a complete single-library `lib/__user_blueprint.dart` source
+  /// containing [baseUserLibrarySource] plus same-library [stubsSource].
+  String withSameLibraryStubs(String stubsSource) {
+    final trimmed = stubsSource.trim();
+    if (trimmed.isEmpty) return baseUserLibrarySource;
+    return '${baseUserLibrarySource.trimRight()}\n\n$trimmed\n';
+  }
 }
 
 /// Pure-Dart preprocessor that transforms pasted monolithic Dart blueprint code
 /// into an extractable library for `package:dartpad`, preserving callback
-/// expression labels and synthesizing stubs for missing enums/symbols on Pass 2.
+/// expression labels and synthesizing same-library stubs for missing
+/// enums/symbols (including library-private `_State` / `_Event` enums).
 final class DartBlueprintPreprocessor {
   /// Creates a [DartBlueprintPreprocessor].
   const DartBlueprintPreprocessor();
@@ -144,47 +165,81 @@ final class DartBlueprintPreprocessor {
     final bpTypeArgs = _extractBlueprintTypeArgs(rewrittenBody);
     final resolvedLibraryBody = _buildResolvableLibraryBody(rewrittenBody);
 
-    final buf = StringBuffer()
+    final baseBuf = StringBuffer()
       ..writeln(
         "import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';",
       );
     for (final imp in keptImports) {
-      buf.writeln(imp);
+      baseBuf.writeln(imp);
     }
-    buf
+    baseBuf
       ..writeln("import '__hsm_harness.dart';")
-      ..writeln("part '__stubs.dart';")
       ..writeln()
       ..writeln(resolvedLibraryBody);
+    final baseUserSource = '$baseBuf';
+
+    // Proactively synthesize undeclared `<S>`, `<E>`, `<Ent>`, `<Ext>` enums
+    // directly inside the SAME library (`lib/__user_blueprint.dart`) so
+    // library-private types like `_SyncState` / `_SyncEvent` resolve cleanly on
+    // Pass 1 without cross-library privacy failures or InvalidType crashes.
+    final proactiveEnums = _collectUndeclaredBlueprintEnums(
+      source: baseUserSource,
+      blueprintTypeArgs: bpTypeArgs,
+      declaredTypes: declaredTypes,
+    );
+    final initialStubs = _formatSameLibraryStubs(
+      enums: proactiveEnums,
+      constDecls: const {},
+      headerComment:
+          '// Auto-synthesized same-library enum stubs for undeclared blueprint types.',
+    );
+    final pass1UserSource = initialStubs.isEmpty
+        ? baseUserSource
+        : '${baseUserSource.trimRight()}\n\n$initialStubs';
 
     return PreparedDartImport(
-      userLibrarySource: '$buf',
-      initialStubsSource:
-          "part of '__user_blueprint.dart';\n\n// Auto-generated stubs for Pass 1 (empty).\n",
+      userLibrarySource: pass1UserSource,
+      baseUserLibrarySource: baseUserSource,
+      initialStubsSource: initialStubs,
+      proactiveEnums: {
+        for (final MapEntry(:key, :value) in proactiveEnums.entries)
+          key: Set<String>.unmodifiable(value),
+      },
       blueprintTypeArgs: bpTypeArgs,
       declaredTypes: declaredTypes,
       extractedLabels: List.unmodifiable(extractedLabels),
     );
   }
 
-  /// Synthesizes `lib/__stubs.dart` for Pass 2 based on Pass-1 compiler
-  /// [errorLog] and the preprocessed [prepared] source.
+  /// Synthesizes same-library stub declarations (enums and missing helper
+  /// constants/functions) for Pass 2 based on Pass-1 analyzer [errorLog] and
+  /// [prepared].
   ///
-  /// Returns `null` if no actionable missing enums or stub symbols could be
-  /// inferred from [errorLog].
+  /// The returned snippet is meant to be appended to
+  /// [PreparedDartImport.baseUserLibrarySource] via
+  /// [PreparedDartImport.withSameLibraryStubs] so library-private identifiers
+  /// (such as `_SyncState`, `_SyncEvent`, `_kTimeout`) remain visible in the
+  /// exact same library as the user's blueprint.
+  ///
+  /// Returns `null` if no new actionable missing enums, enum values, or stub
+  /// symbols could be inferred beyond [PreparedDartImport.proactiveEnums].
   String? synthesizePass2Stubs({
     required PreparedDartImport prepared,
     required String errorLog,
   }) {
-    final source = prepared.userLibrarySource;
+    final source = prepared.baseUserLibrarySource;
     final missingNames = _extractUndefinedSymbols(errorLog);
     final missingEnumMembers = _extractMissingMemberMap(errorLog);
 
-    final enumCandidates = <String, Set<String>>{};
+    final enumCandidates = <String, Set<String>>{
+      for (final MapEntry(:key, :value) in prepared.proactiveEnums.entries)
+        key: {...value},
+    };
+    var addedActionableStub = false;
     final typeArgs = prepared.blueprintTypeArgs;
 
     // 1. Check blueprint type parameters (`S`, `E`, `Ent`, `Ext`) that are
-    //    undeclared and mentioned in errors (or missing entirely).
+    //    undeclared and mentioned in errors (or missing members).
     void collectTypeArgEnum(String? typeName, Set<String> Function() scan) {
       if (typeName == null ||
           _builtInTypes.contains(typeName) ||
@@ -194,11 +249,16 @@ final class DartBlueprintPreprocessor {
       if (missingNames.contains(typeName) ||
           errorLog.contains("'$typeName'") ||
           errorLog.contains(typeName)) {
+        final existing = enumCandidates[typeName];
         final values = <String>{
+          ...?existing,
           ..._findPrefixedMembers(source, typeName),
           ...scan(),
         };
         if (values.isEmpty) values.add('initial');
+        if (existing == null || values.length > existing.length) {
+          addedActionableStub = true;
+        }
         enumCandidates[typeName] = values;
       }
     }
@@ -215,7 +275,7 @@ final class DartBlueprintPreprocessor {
     );
 
     // 2. Collect any other `EnumName.member` prefixes whose `EnumName` is
-    //    reported undefined by the compiler.
+    //    reported undefined by the compiler/analyzer.
     for (final name in missingNames) {
       if (prepared.declaredTypes.contains(name) ||
           enumCandidates.containsKey(name) ||
@@ -225,14 +285,21 @@ final class DartBlueprintPreprocessor {
       final prefixed = _findPrefixedMembers(source, name);
       if (prefixed.isNotEmpty) {
         enumCandidates[name] = prefixed;
+        addedActionableStub = true;
       }
     }
 
-    // 3. Also honor explicit missing enum members if the enum itself wasn't
-    //    declared by the user.
+    // 3. Honor explicit missing enum members when the enum itself wasn't
+    //    declared by the user (including merging missing values into a
+    //    proactively synthesized enum).
     for (final MapEntry(:key, :value) in missingEnumMembers.entries) {
       if (!prepared.declaredTypes.contains(key)) {
-        (enumCandidates[key] ??= <String>{}).addAll(value);
+        final target = enumCandidates[key] ??= <String>{};
+        final before = target.length;
+        target.addAll(value);
+        if (target.length > before) {
+          addedActionableStub = true;
+        }
       }
     }
 
@@ -256,16 +323,71 @@ final class DartBlueprintPreprocessor {
         stubConsts[name] = 'const dynamic $name = null;';
       }
     }
+    if (stubConsts.isNotEmpty) {
+      addedActionableStub = true;
+    }
 
-    if (enumCandidates.isEmpty && stubConsts.isEmpty) {
+    if (!addedActionableStub) {
       return null;
     }
 
-    final buf = StringBuffer()
-      ..writeln("part of '__user_blueprint.dart';")
-      ..writeln()
-      ..writeln('// Auto-synthesized Pass-2 stubs from compiler diagnostics.');
-    for (final MapEntry(:key, :value) in enumCandidates.entries) {
+    return _formatSameLibraryStubs(
+      enums: enumCandidates,
+      constDecls: stubConsts,
+      headerComment:
+          '// Auto-synthesized same-library stubs from analyzer diagnostics.',
+    );
+  }
+
+  Map<String, Set<String>> _collectUndeclaredBlueprintEnums({
+    required String source,
+    required ({String? state, String? event, String? entry, String? exit})
+    blueprintTypeArgs,
+    required Set<String> declaredTypes,
+  }) {
+    final result = <String, Set<String>>{};
+
+    void addIfUndeclared(String? typeName, Set<String> Function() scan) {
+      if (typeName == null ||
+          _builtInTypes.contains(typeName) ||
+          declaredTypes.contains(typeName)) {
+        return;
+      }
+      final values = <String>{
+        ..._findPrefixedMembers(source, typeName),
+        ...scan(),
+      };
+      if (values.isEmpty) values.add('initial');
+      result[typeName] = values;
+    }
+
+    addIfUndeclared(
+      blueprintTypeArgs.state,
+      () => _scanDotShorthandStates(source),
+    );
+    addIfUndeclared(
+      blueprintTypeArgs.event,
+      () => _scanDotShorthandEvents(source),
+    );
+    addIfUndeclared(
+      blueprintTypeArgs.entry,
+      () => _scanDotShorthandPorts(source, isExit: false),
+    );
+    addIfUndeclared(
+      blueprintTypeArgs.exit,
+      () => _scanDotShorthandPorts(source, isExit: true),
+    );
+    return result;
+  }
+
+  String _formatSameLibraryStubs({
+    required Map<String, Set<String>> enums,
+    required Map<String, String> constDecls,
+    required String headerComment,
+  }) {
+    if (enums.isEmpty && constDecls.isEmpty) return '';
+    final buf = StringBuffer()..writeln(headerComment);
+    for (final MapEntry(:key, :value) in enums.entries) {
       final validMembers = [
         for (final m in value)
           if (_validDartIdent.hasMatch(m) && !_dartKeywords.contains(m)) m,
@@ -273,7 +395,7 @@ final class DartBlueprintPreprocessor {
       if (validMembers.isEmpty) validMembers.add('value');
       buf.writeln('enum $key { ${validMembers.join(', ')} }');
     }
-    for (final decl in stubConsts.values) {
+    for (final decl in constDecls.values) {
       buf.writeln(decl);
     }
     return '$buf';
@@ -327,16 +449,17 @@ final class DartBlueprintPreprocessor {
               r'^return\s+(.+);$',
               dotAll: true,
             ).firstMatch(inner);
-            if (singleReturn != null) {
+            if (singleReturn != null &&
+                !_hasTopLevelSemicolon(singleReturn.group(1)!)) {
               return _normalizeClosureBodyLabel(singleReturn.group(1)!.trim());
             }
-            final singleStmt = inner.endsWith(';') && !inner.contains('\n')
-                ? inner.substring(0, inner.length - 1).trim()
-                : null;
-            if (singleStmt != null && !singleStmt.contains(';')) {
-              return _normalizeClosureBodyLabel(singleStmt);
+            if (_isSingleStatementBlock(inner)) {
+              final stmt = inner.substring(0, inner.length - 1).trim();
+              return _normalizeClosureBodyLabel(stmt);
             }
-            final collapsed = inner.replaceAll(RegExp(r'\s+'), ' ');
+            final collapsed = _stripWrapperReceiver(
+              inner.replaceAll(RegExp(r'\s+'), ' '),
+            );
             return collapsed.length <= 64 ? collapsed : null;
           }
         }
@@ -345,6 +468,25 @@ final class DartBlueprintPreprocessor {
 
     // 3. Tear-off / identifier / member access (e.g. `hooks.canRetry`, `_log`).
     return _stripWrapperReceiver(cleaned);
+  }
+
+  bool _isSingleStatementBlock(String inner) {
+    if (!inner.endsWith(';')) return false;
+    final bodyWithoutFinalSemi = inner.substring(0, inner.length - 1);
+    final tokens = _tokenizeDart(bodyWithoutFinalSemi);
+    for (final tok in tokens) {
+      if (tok.depth == 0 && (tok.text == ';' || tok.text == '{')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _hasTopLevelSemicolon(String expr) {
+    for (final tok in _tokenizeDart(expr)) {
+      if (tok.depth == 0 && tok.text == ';') return true;
+    }
+    return false;
   }
 
   String? _normalizeClosureBodyLabel(String rawBody) {
@@ -368,17 +510,47 @@ final class DartBlueprintPreprocessor {
       final fnName = simpleCall.group(1)!;
       final args = simpleCall.group(2)!.trim();
       if (args.isEmpty ||
-          RegExp(r'^[A-Za-z_]\w*(\s*,\s*[A-Za-z_]\w*)?$').hasMatch(args)) {
+          RegExp(r'^[A-Za-z_]\w*(\s*,\s*[A-Za-z_]\w*)?,?$').hasMatch(args)) {
         return fnName;
       }
     }
     return body.isEmpty ? null : body;
   }
 
-  String _stripWrapperReceiver(String expr) => expr.replaceAll(
-    RegExp(r'\b(?:hooks|customHooks|_hooks|context|ctx|this)\.'),
-    '',
-  );
+  String _stripWrapperReceiver(String expr) {
+    final buf = StringBuffer();
+    var i = 0;
+    final n = expr.length;
+    while (i < n) {
+      final ch = expr[i];
+      if (ch == 'r' &&
+          i + 1 < n &&
+          (expr[i + 1] == "'" || expr[i + 1] == '"')) {
+        final end = _skipString(expr, i + 1, isRaw: true);
+        buf.write(expr.substring(i, end));
+        i = end;
+        continue;
+      }
+      if (ch == "'" || ch == '"') {
+        final end = _skipString(expr, i, isRaw: false);
+        buf.write(expr.substring(i, end));
+        i = end;
+        continue;
+      }
+      final prevOk =
+          i == 0 || (expr[i - 1] != '.' && !_isIdentPart(expr[i - 1]));
+      if (prevOk) {
+        final match = _wrapperReceiverPrefix.matchAsPrefix(expr, i);
+        if (match != null && match.end < n && _isIdentStart(expr[match.end])) {
+          i = match.end;
+          continue;
+        }
+      }
+      buf.write(ch);
+      i++;
+    }
+    return '$buf';
+  }
 
   // ---------------------------------------------------------------------------
   // Directives & blueprint resolution
@@ -927,8 +1099,10 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
   Set<String> _scanDotShorthandEvents(String code) {
     final stripped = _stripStringsAndComments(code);
     final result = <String>{};
-    // Scan `on: { .ev1: ..., .ev2: ... }` blocks.
-    for (final match in RegExp(r'\bon\s*:\s*\{').allMatches(stripped)) {
+    // Scan `on: { .ev1: ..., .ev2: ... }` maps (including optional type args).
+    for (final match in RegExp(
+      r'\bon\s*:\s*(?:const\s+)?(?:<[^>]+>\s*)?\{',
+    ).allMatches(stripped)) {
       final openBrace = stripped.indexOf('{', match.start);
       final closeBrace = _findMatchingDelimiter(stripped, openBrace, '{', '}');
       if (closeBrace == -1) continue;
@@ -937,14 +1111,21 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
         result.add(key);
       }
     }
-    // Scan `defer: (const)? { .ev1, .ev2 }` sets.
+    // Scan `defer: (const)? { .ev1, .ev2 }` sets and `[ .ev1, .ev2 ]` lists.
     for (final match in RegExp(
-      r'\bdefer\s*:\s*(?:const\s+)?\{',
+      r'\bdefer\s*:\s*(?:const\s+)?(?:<[^>]+>\s*)?([\{\[])',
     ).allMatches(stripped)) {
-      final openBrace = stripped.indexOf('{', match.start);
-      final closeBrace = _findMatchingDelimiter(stripped, openBrace, '{', '}');
-      if (closeBrace == -1) continue;
-      final block = stripped.substring(openBrace + 1, closeBrace);
+      final openChar = match.group(1)!;
+      final closeChar = openChar == '{' ? '}' : ']';
+      final openIdx = stripped.indexOf(openChar, match.start);
+      final closeIdx = _findMatchingDelimiter(
+        stripped,
+        openIdx,
+        openChar,
+        closeChar,
+      );
+      if (closeIdx == -1) continue;
+      final block = stripped.substring(openIdx + 1, closeIdx);
       for (final m in RegExp(r'\.([A-Za-z_]\w*)').allMatches(block)) {
         result.add(m.group(1)!);
       }
@@ -956,13 +1137,28 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     final stripped = _stripStringsAndComments(code);
     final result = <String>{};
     final mapKey = isExit ? 'exitPoints' : 'entryPoints';
-    for (final match in RegExp('\\b$mapKey\\s*:\\s*\\{').allMatches(stripped)) {
-      final openBrace = stripped.indexOf('{', match.start);
-      final closeBrace = _findMatchingDelimiter(stripped, openBrace, '{', '}');
-      if (closeBrace == -1) continue;
-      final block = stripped.substring(openBrace + 1, closeBrace);
-      for (final key in _topLevelMapDotKeys(block)) {
-        result.add(key);
+    for (final match in RegExp(
+      '\\b$mapKey\\s*:\\s*(?:const\\s+)?(?:<[^>]+>\\s*)?([\\{\\[])',
+    ).allMatches(stripped)) {
+      final openChar = match.group(1)!;
+      final closeChar = openChar == '{' ? '}' : ']';
+      final openIdx = stripped.indexOf(openChar, match.start);
+      final closeIdx = _findMatchingDelimiter(
+        stripped,
+        openIdx,
+        openChar,
+        closeChar,
+      );
+      if (closeIdx == -1) continue;
+      final block = stripped.substring(openIdx + 1, closeIdx);
+      if (openChar == '{') {
+        for (final key in _topLevelMapDotKeys(block)) {
+          result.add(key);
+        }
+      } else {
+        for (final m in RegExp(r'\.([A-Za-z_]\w*)').allMatches(block)) {
+          result.add(m.group(1)!);
+        }
       }
     }
     final argName = isExit ? 'exit' : 'entry';
@@ -1278,6 +1474,10 @@ bool _isIdentPart(String ch) {
 }
 
 final _validDartIdent = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+
+final _wrapperReceiverPrefix = RegExp(
+  r'(?:(?:hooks|customHooks|_hooks|context|ctx|this)\.)+',
+);
 
 const _stateBuilderCallees = {
   'composite',

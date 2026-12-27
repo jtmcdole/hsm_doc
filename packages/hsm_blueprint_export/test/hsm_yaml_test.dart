@@ -167,8 +167,8 @@ void main() {
         expect(yaml, contains('initial: idle\n'));
         expect(yaml, contains('    defer: [ping]\n'));
         expect(yaml, contains('      start: working\n'));
-        expect(yaml, contains('      reset: idle\n'));
-        expect(yaml, isNot(contains('kind: external')));
+        expect(yaml, contains('      reset: { to: idle, kind: external }\n'));
+        expect(yaml, isNot(contains('kind: local')));
         expect(yaml, isNot(contains('_State.')));
         expect(yaml, isNot(contains('_Event.')));
         expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
@@ -225,153 +225,210 @@ void main() {
     });
   });
 
-  group(
-    'HsmYamlEncoder transition kinds, lifecycle, timers, and completions',
-    () {
-      test(
-        'distinguishes internal, hierarchical local, and external transitions',
-        () {
-          final bp = MachineBlueprint<String, String>(
-            name: 'Kinds',
-            root: .composite(
-              id: 'root',
-              initial: 'active',
-              children: [
-                .composite(
-                  id: 'active',
-                  initial: 'standby',
-                  entry: () {},
-                  doActivity: (_) async {},
-                  exit: () {},
-                  defer: const {'refresh', 'sync'},
-                  on: {
-                    'ping': .to(guard: (_, _) => true, action: (_, _) {}),
-                    'noop': .to(),
-                    'softReset': .to(
-                      target: 'standby',
-                      kind: .local,
-                      action: (_, _) {},
-                    ),
-                    'hardReset': .to(
-                      target: 'active',
-                      kind: .external,
-                      action: (_, _) {},
-                    ),
-                    'selfLocal': .to(target: 'active', kind: .local),
-                  },
-                  children: [
-                    .composite(id: 'standby'),
-                    .composite(
-                      id: 'armed',
-                      on: {'recenter': .to(target: 'active', kind: .local)},
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
+  group('HsmYamlEncoder transition kinds, lifecycle, timers, and completions', () {
+    test(
+      'distinguishes internal, hierarchical local, and external transitions',
+      () {
+        final bp = MachineBlueprint<String, String>(
+          name: 'Kinds',
+          root: .composite(
+            id: 'root',
+            initial: 'active',
+            children: [
+              .composite(
+                id: 'active',
+                initial: 'standby',
+                entry: () {},
+                doActivity: (_) async {},
+                exit: () {},
+                defer: const {'refresh', 'sync'},
+                on: {
+                  'ping': .to(guard: (_, _) => true, action: (_, _) {}),
+                  'noop': .to(),
+                  'softReset': .to(
+                    target: 'standby',
+                    kind: .local,
+                    action: (_, _) {},
+                  ),
+                  'hardReset': .to(
+                    target: 'active',
+                    kind: .external,
+                    action: (_, _) {},
+                  ),
+                  'selfLocal': .to(target: 'active', kind: .local),
+                },
+                children: [
+                  .composite(id: 'standby'),
+                  .composite(
+                    id: 'armed',
+                    on: {'recenter': .to(target: 'active', kind: .local)},
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
 
-          final yaml = bp.toHsmYaml();
-          expect(yaml, contains('    entry: onEnter\n'));
-          expect(yaml, contains('    do: doActivity\n'));
-          expect(yaml, contains('    exit: onExit\n'));
-          expect(yaml, contains('    defer: [refresh, sync]\n'));
-          expect(
-            yaml,
-            contains('      ping: { guard: guard, action: action }\n'),
-          );
-          expect(yaml, contains('      noop: {}\n'));
-          expect(
-            yaml,
-            contains(
-              '      softReset: { to: standby, action: action, kind: local }\n',
-            ),
-          );
-          expect(
-            yaml,
-            contains('      hardReset: { to: active, action: action }\n'),
-          );
-          expect(yaml, isNot(contains('kind: external')));
-          expect(
-            yaml,
-            contains('      selfLocal: { to: active, kind: local }\n'),
-          );
-          expect(
-            yaml,
-            contains('          recenter: { to: active, kind: local }\n'),
-          );
-          expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
-        },
-      );
+        final yaml = bp.toHsmYaml();
+        expect(yaml, contains('    entry: onEnter\n'));
+        expect(yaml, contains('    do: doActivity\n'));
+        expect(yaml, contains('    exit: onExit\n'));
+        expect(yaml, contains('    defer: [refresh, sync]\n'));
+        expect(
+          yaml,
+          contains('      ping: { guard: guard, action: action }\n'),
+        );
+        expect(yaml, contains('      noop: {}\n'));
+        expect(
+          yaml,
+          contains('      softReset: { to: standby, action: action }\n'),
+        );
+        expect(
+          yaml,
+          contains(
+            '      hardReset: { to: active, action: action, kind: external }\n',
+          ),
+        );
+        expect(yaml, isNot(contains('kind: local')));
+        expect(yaml, contains('      selfLocal: active\n'));
+        expect(yaml, contains('          recenter: active\n'));
+        expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
+      },
+    );
 
-      test(
-        'groups duplicate after durations under one key and emits completions',
-        () {
-          final bp = MachineBlueprint<String, String>(
-            name: 'TimersAndCompletion',
-            root: .composite(
-              id: 'root',
-              initial: 'warmUp',
-              children: [
-                .composite(
-                  id: 'warmUp',
-                  after: [
-                    .to(
-                      duration: const Duration(seconds: 15),
-                      target: 'fastCook',
-                      guard: () => true,
-                      action: () {},
-                      kind: .external,
-                    ),
-                    .to(
-                      duration: const Duration(seconds: 15),
-                      target: 'slowCook',
-                      guard: () => false,
-                      kind: .external,
-                    ),
-                    .to(
-                      duration: const Duration(milliseconds: 500),
-                      target: 'abort',
-                      kind: .external,
-                    ),
-                  ],
-                  completion: [
-                    .to(target: 'fastCook', guard: () => true),
-                    .to(target: 'slowCook'),
-                  ],
-                ),
-                .composite(id: 'fastCook'),
-                .composite(id: 'slowCook'),
-                .terminate(id: 'abort'),
-              ],
-            ),
-          );
+    test(
+      'omits default kind: local on parent-to-child transitions and preserves explicit kind: external (fterm-relay-connection)',
+      () {
+        final bp = MachineBlueprint<String, String>(
+          name: 'fterm-relay-connection',
+          root: .composite(
+            id: 'root',
+            initial: 'recoverable',
+            children: [
+              .composite(
+                id: 'recoverable',
+                initial: 'unconnected',
+                on: {
+                  'connectFailed': .to(target: 'reconnecting'),
+                  'disconnected': .to(target: 'reconnecting', kind: .local),
+                  'forceReconnect': .to(
+                    target: 'reconnecting',
+                    kind: .external,
+                  ),
+                  'authFailed': .to(
+                    target: 'authFailed',
+                    action: (_, _) {},
+                    kind: .external,
+                  ),
+                },
+                children: [
+                  .composite(id: 'unconnected'),
+                  .composite(id: 'reconnecting'),
+                ],
+              ),
+              .composite(
+                id: 'authFailed',
+                on: {'authFailed': .to(action: (_, _) {})},
+              ),
+            ],
+          ),
+        );
 
-          final yaml = bp.toHsmYaml();
-          expect(
-            yaml,
-            contains(
-              '    after:\n'
-              '      15s:\n'
-              '        - { to: fastCook, guard: guard_1, action: action }\n'
-              '        - { to: slowCook, guard: guard_2 }\n'
-              '      500ms: abort\n',
-            ),
-          );
-          expect(yaml, isNot(contains('kind: external')));
-          expect(
-            yaml,
-            contains(
-              '    completion:\n'
-              '      - { to: fastCook, guard: guard }\n'
-              '      - slowCook\n',
-            ),
-          );
-          expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
-        },
-      );
-    },
-  );
+        final yaml = bp.toHsmYaml();
+        expect(yaml, contains('      connectFailed: reconnecting\n'));
+        expect(yaml, contains('      disconnected: reconnecting\n'));
+        expect(
+          yaml,
+          contains(
+            '      forceReconnect: { to: reconnecting, kind: external }\n',
+          ),
+        );
+        expect(
+          yaml,
+          contains(
+            '      authFailed: { to: authFailed, action: action, kind: external }\n',
+          ),
+        );
+        expect(yaml, contains('      authFailed: { action: action }\n'));
+        expect(yaml, isNot(contains('kind: local')));
+
+        final parsed = parseHsmYaml(yaml);
+        expect(const HsmValidator().validate(parsed), isEmpty);
+        final recOn = parsed.states['recoverable']!.on;
+        expect(recOn['connectFailed']!.single.kind, EdgeKind.local);
+        expect(recOn['disconnected']!.single.kind, EdgeKind.local);
+        expect(recOn['forceReconnect']!.single.kind, EdgeKind.external);
+        expect(recOn['authFailed']!.single.kind, EdgeKind.external);
+      },
+    );
+
+    test(
+      'groups duplicate after durations under one key and emits completions',
+      () {
+        final bp = MachineBlueprint<String, String>(
+          name: 'TimersAndCompletion',
+          root: .composite(
+            id: 'root',
+            initial: 'warmUp',
+            children: [
+              .composite(
+                id: 'warmUp',
+                after: [
+                  .to(
+                    duration: const Duration(seconds: 15),
+                    target: 'fastCook',
+                    guard: () => true,
+                    action: () {},
+                    kind: .external,
+                  ),
+                  .to(
+                    duration: const Duration(seconds: 15),
+                    target: 'slowCook',
+                    guard: () => false,
+                    kind: .external,
+                  ),
+                  .to(
+                    duration: const Duration(milliseconds: 500),
+                    target: 'abort',
+                    kind: .external,
+                  ),
+                ],
+                completion: [
+                  .to(target: 'fastCook', guard: () => true),
+                  .to(target: 'slowCook'),
+                ],
+              ),
+              .composite(id: 'fastCook'),
+              .composite(id: 'slowCook'),
+              .terminate(id: 'abort'),
+            ],
+          ),
+        );
+
+        final yaml = bp.toHsmYaml();
+        expect(
+          yaml,
+          contains(
+            '    after:\n'
+            '      15s:\n'
+            '        - { to: fastCook, guard: guard_1, action: action, kind: external }\n'
+            '        - { to: slowCook, guard: guard_2, kind: external }\n'
+            '      500ms: { to: abort, kind: external }\n',
+          ),
+        );
+        expect(yaml, isNot(contains('kind: local')));
+        expect(
+          yaml,
+          contains(
+            '    completion:\n'
+            '      - { to: fastCook, guard: guard }\n'
+            '      - slowCook\n',
+          ),
+        );
+        expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
+      },
+    );
+  });
 
   group('HsmYamlEncoder pseudostates, border ports, and history', () {
     test('encodes choice, junction, fork, join, final, and terminate', () {
@@ -591,17 +648,23 @@ void main() {
         expect(yaml, contains('          finish: { exit: ok }\n'));
         expect(
           yaml,
-          contains('      enterWarm: { to: session, entry: warm }\n'),
+          contains(
+            '      enterWarm: { to: session, entry: warm, kind: external }\n',
+          ),
         );
         expect(
           yaml,
-          contains('      resumeShallow: { to: session, history: shallow }\n'),
+          contains(
+            '      resumeShallow: { to: session, kind: external, history: shallow }\n',
+          ),
         );
         expect(
           yaml,
-          contains('      resumeDeep: { to: session, history: deep }\n'),
+          contains(
+            '      resumeDeep: { to: session, kind: external, history: deep }\n',
+          ),
         );
-        expect(yaml, isNot(contains('kind: external')));
+        expect(yaml, isNot(contains('kind: local')));
         expect(const HsmValidator().validate(parseHsmYaml(yaml)), isEmpty);
       },
     );
@@ -623,9 +686,9 @@ void main() {
       final yaml = outFile.readAsStringSync();
       expect(yaml, contains('machine: UserSession\n'));
       expect(yaml, contains('direction: tb\n'));
-      expect(yaml, contains('verified: active\n'));
-      expect(yaml, contains('15s: { exit: timedOut }\n'));
-      expect(yaml, isNot(contains('kind: external')));
+      expect(yaml, contains('verified: { to: active, kind: external }\n'));
+      expect(yaml, contains('15s: { exit: timedOut, kind: external }\n'));
+      expect(yaml, isNot(contains('kind: local')));
 
       final analysis = const StudioAnalyzer().analyze(yaml);
       expect(analysis.diagnostics, isEmpty);

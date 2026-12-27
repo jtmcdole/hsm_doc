@@ -106,14 +106,15 @@ void main() {
         expect(
           yaml,
           contains(
-            '10s: { to: retry, guard: "someCount >= 3", action: bumpCounter }',
+            '10s: { to: retry, guard: "someCount >= 3", action: bumpCounter, '
+            'kind: external }',
           ),
         );
         expect(
           yaml,
           contains(
             'go: { to: retry, guard: "attempts < maxAttempts && isReady", '
-            'action: recordAttempt }',
+            'action: recordAttempt, kind: external }',
           ),
         );
         expect(yaml, contains('ping: { guard: isHealthy, action: sendPong }'));
@@ -121,6 +122,7 @@ void main() {
           yaml,
           contains('shallowHistoryDefault: { to: sub, action: restoreSub }'),
         );
+        expect(yaml, isNot(contains('kind: local')));
 
         final parsed = parseHsmYaml(yaml);
         expect(const HsmValidator().validate(parsed), isEmpty);
@@ -172,19 +174,23 @@ states:
           contains('abstract interface class RetryPolicyHooks {'),
         );
         expect(dartCode, contains('int get someCount;'));
+        expect(dartCode, contains('int get someCount => 0;'));
         expect(dartCode, contains('int get attempts;'));
         expect(dartCode, contains('int get maxAttempts;'));
         expect(dartCode, contains('bool get isReady;'));
+        expect(dartCode, contains('bool get isReady => false;'));
         expect(dartCode, contains('String get status;'));
-        expect(dartCode, contains('void _onEnter();'));
+        expect(dartCode, contains('void onEnter();'));
+        expect(dartCode, isNot(contains('void _onEnter')));
         expect(
           dartCode,
           contains('bool canRetry(RetryPolicyEvent? event, Object? data);'),
         );
         expect(
           dartCode,
-          contains('void _logSkip(RetryPolicyEvent? event, Object? data);'),
+          contains('void logSkip(RetryPolicyEvent? event, Object? data);'),
         );
+        expect(dartCode, isNot(contains('void _logSkip')));
         expect(
           dartCode,
           contains('Future<void> runWorker(CancellationToken token);'),
@@ -198,7 +204,110 @@ states:
         );
         expect(dartCode, contains('guard: hooks.canRetry'));
         expect(dartCode, contains("guard: (_, _) => hooks.status == 'ok'"));
-        expect(dartCode, contains('entry: hooks._onEnter'));
+        expect(dartCode, contains('entry: hooks.onEnter'));
+        expect(dartCode, contains('action: hooks.logSkip'));
+      },
+    );
+
+    test(
+      'publicizes fterm-relay-connection Hooks, strips receiver prefixes, and resolves _foo/foo collisions',
+      () {
+        const ftermYaml = '''
+machine: fterm-relay-connection
+initial: recoverable
+states:
+  recoverable:
+    initial: unconnected
+    on:
+      connectFailed: reconnecting
+      disconnected: reconnecting
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      authFailed: { to: authFailed, action: _recordAuthError, kind: external }
+      unconnected: unconnected
+    states:
+      unconnected:
+        entry: _enterUnconnected
+      connecting:
+        entry: this._enterConnecting
+      authenticated:
+        entry: hooks.enterAuthenticated
+      reconnecting:
+        entry: hooks.hooks.enterReconnecting
+  authFailed:
+    entry: _enterAuthFailed
+    on:
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      unconnected: unconnected
+      authFailed: { action: _onRepeatAuthFailed }
+''';
+        final code = parseHsmYaml(ftermYaml).toDartCode();
+        expect(
+          code,
+          contains('abstract interface class FtermRelayConnectionHooks {'),
+        );
+        expect(code, contains('void enterUnconnected();'));
+        expect(code, contains('void enterConnecting();'));
+        expect(code, contains('void enterAuthenticated();'));
+        expect(code, contains('void enterReconnecting();'));
+        expect(code, contains('void enterAuthFailed();'));
+        expect(
+          code,
+          contains(
+            'void recordAuthError(FtermRelayConnectionEvent? event, Object? data);',
+          ),
+        );
+        expect(
+          code,
+          contains(
+            'void onRepeatAuthFailed(FtermRelayConnectionEvent? event, Object? data);',
+          ),
+        );
+        expect(code, isNot(contains('hooks.hooks.')));
+        expect(code, isNot(contains('hooks._')));
+        expect(code, isNot(contains('void _')));
+        expect(code, contains('.connectFailed: .to(target: .reconnecting),'));
+        expect(
+          code,
+          contains(
+            '.authFailed: .to(target: .authFailed, action: hooks.recordAuthError, kind: .external),',
+          ),
+        );
+        expect(code, isNot(contains('kind: .local')));
+
+        // Colliding `_foo` and `foo` map deterministically to `foo` and `foo2`.
+        const collisionYaml = '''
+machine: HookCollision
+initial: a
+states:
+  a:
+    entry: _foo
+    exit: foo
+    after:
+      5s: { to: b, guard: "_retryCount >= 3 && retryCount < 10" }
+    on:
+      go: { to: b, guard: "hooks.retryCount >= 3 && context.isReady", action: _in }
+  b: {}
+''';
+        final collisionCode = parseHsmYaml(collisionYaml).toDartCode();
+        expect(collisionCode, contains('void foo();'));
+        expect(collisionCode, contains('void foo2();'));
+        expect(collisionCode, contains('int get retryCount;'));
+        expect(collisionCode, contains('int get retryCount2;'));
+        expect(collisionCode, contains('bool get isReady;'));
+        expect(
+          collisionCode,
+          contains('guard: (_, _) => hooks.retryCount >= 3 && hooks.isReady'),
+        );
+        expect(
+          collisionCode,
+          contains('void inHook(HookCollisionEvent? event, Object? data);'),
+        );
+        expect(collisionCode, isNot(contains('hooks.hooks.')));
+        expect(collisionCode, isNot(contains('hooks._')));
       },
     );
 
@@ -256,7 +365,7 @@ states:
   waiting:
     entry: _onEnter
     after:
-      10s: { to: escalated, guard: "someCount >= 3", action: notifyOps, kind: external }
+      10s: { to: escalated, guard: "retryCount >= 3", action: _recordAuthError, kind: external }
     on:
       retry:
         - { to: running, guard: "attempts < maxAttempts && isReady", action: startRun, kind: external }
@@ -268,6 +377,57 @@ states:
     type: terminate
   done:
     type: final
+''',
+          ),
+          (
+            fileBase: 'fterm_relay_connection',
+            yaml: '''
+machine: fterm-relay-connection
+initial: recoverable
+states:
+  recoverable:
+    initial: unconnected
+    on:
+      connectFailed: reconnecting
+      disconnected: reconnecting
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      authFailed: { to: authFailed, action: _recordAuthError, kind: external }
+      unconnected: unconnected
+    states:
+      unconnected:
+        entry: _enterUnconnected
+      connecting:
+        entry: _enterConnecting
+      authenticated:
+        entry: _enterAuthenticated
+      reconnecting:
+        entry: _enterReconnecting
+  authFailed:
+    entry: _enterAuthFailed
+    on:
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      unconnected: unconnected
+      authFailed: { action: _onRepeatAuthFailed }
+''',
+          ),
+          (
+            fileBase: 'hook_collisions',
+            yaml: '''
+machine: HookCollisions
+initial: a
+states:
+  a:
+    entry: _foo
+    exit: foo
+    after:
+      5s: { to: b, guard: "_retryCount >= 3 && retryCount < 10" }
+    on:
+      go: { to: b, guard: "hooks.retryCount >= 3", action: _in }
+  b: {}
 ''',
           ),
         ];

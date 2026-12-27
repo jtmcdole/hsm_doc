@@ -143,7 +143,7 @@ states:
 
         final recoveredYaml = result.yaml!;
         expect(recoveredYaml, contains('machine: GuardRoundTrip'));
-        expect(recoveredYaml, contains('entry: _onEnterIdle'));
+        expect(recoveredYaml, contains('entry: onEnterIdle'));
         expect(recoveredYaml, contains('guard: "someCount >= 3"'));
         expect(
           recoveredYaml,
@@ -152,6 +152,8 @@ states:
         expect(recoveredYaml, contains('guard: "!sensorOk"'));
         expect(recoveredYaml, contains('guard: canResume'));
         expect(recoveredYaml, contains('do: keepAlive'));
+        expect(recoveredYaml, isNot(contains('kind: local')));
+        expect(recoveredYaml, isNot(contains('hooks.')));
 
         final analysis = analyzer.analyze(recoveredYaml);
         expect(
@@ -280,6 +282,67 @@ final blueprint = MachineBlueprint<String, String>(
         expect(result.isSuccess, isFalse);
         expect(result.diagnostics, isNotEmpty);
         expect(result.diagnostics.join('\n'), contains('bogusUnknownParam'));
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'imports offline-sync-engine with private _SyncState/_SyncEvent without InvalidType crash',
+      () async {
+        const offlineSyncSnippet = '''
+final syncBlueprint = MachineBlueprint<_SyncState, _SyncEvent>(
+  name: 'offline-sync-engine',
+  root: .composite(
+    id: .root,
+    initial: .offline,
+    children: [
+      .composite(
+        id: .offline,
+        on: {
+          .enqueue: .any([
+            .to(
+              target: .syncing,
+              guard: (_, _) => hasCachedToken && !_isLocked,
+              action: _clearTransientErrors,
+              kind: .external,
+            ),
+            .to(target: .queued),
+          ]),
+        },
+      ),
+      .composite(
+        id: .queued,
+        on: {.online: .to(target: .syncing, history: .shallow)},
+      ),
+      .composite(
+        id: .syncing,
+        initial: .uploading,
+        on: {.syncFailed: .to(target: .evaluateRetry)},
+        children: [.composite(id: .uploading)],
+      ),
+      .choice(
+        id: .evaluateRetry,
+        transitions: [
+          .to(target: .syncing, guard: (_, _) => retryCount < maxRetries),
+        ],
+        defaultTransition: .to(target: .backoff),
+      ),
+      .composite(id: .backoff),
+    ],
+  ),
+);
+''';
+        final result = await importer.importDart(offlineSyncSnippet);
+        expect(
+          result.isSuccess,
+          isTrue,
+          reason: 'offline-sync-engine import failed: ${result.diagnostics}',
+        );
+        expect(result.yaml, contains('machine: offline-sync-engine'));
+        expect(result.yaml, contains('guard: "hasCachedToken && !_isLocked"'));
+        expect(result.yaml, contains('guard: "retryCount < maxRetries"'));
+        expect(result.yaml, isNot(contains('kind: local')));
+        expect(analyzer.analyze(result.yaml!).hasErrors, isFalse);
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );

@@ -151,10 +151,10 @@ void main() {
           expect(compiledOrig.machine, isNotNull);
 
           // 2. Emit .hsm.yaml directly via toHsmYaml(), omitting redundant
-          //    default `kind: external`.
+          //    default `kind: local` while preserving explicit `kind: external`.
           final emittedYaml = compiledOrig.toHsmYaml();
           expect(emittedYaml, contains('machine:'));
-          expect(emittedYaml, isNot(contains('kind: external')));
+          expect(emittedYaml, isNot(contains('kind: local')));
 
           // Verify bare blueprint.toHsmYaml() (no formatPort) also compiles cleanly.
           final bareYaml = compiledOrig.blueprint.toHsmYaml();

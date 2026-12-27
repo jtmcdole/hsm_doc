@@ -834,9 +834,7 @@ final class HsmYamlEncoder<S, E> {
     required bool isJoin,
   }) {
     final emitKind = _kindToEmit(
-      sourceId,
       edge,
-      index,
       isEntryPort: isEntryPort,
       isExitPort: isExitPort,
     );
@@ -855,24 +853,15 @@ final class HsmYamlEncoder<S, E> {
   }
 
   String? _kindToEmit(
-    S sourceId,
-    _EdgeSpec<S> edge,
-    _BlueprintIndex<S, E> index, {
+    _EdgeSpec<S> edge, {
     required bool isEntryPort,
     required bool isExitPort,
   }) {
     if (isEntryPort) return null;
     if (isExitPort) {
-      return edge.explicitBorderKind == .local ? 'local' : null;
+      return edge.explicitBorderKind == .external ? 'external' : null;
     }
-    if (edge.kind == .local &&
-        edge.target != null &&
-        edge.entry == null &&
-        edge.exit == null &&
-        index.isHierarchicalRelation(sourceId, edge.target as S)) {
-      return 'local';
-    }
-    return null;
+    return edge.kind == .external ? 'external' : null;
   }
 
   S? _ownerToEmit(
@@ -1037,11 +1026,10 @@ final class _BlueprintIndex<S, E> {
   final String Function(S stateId)? formatState;
   final Map<S, String> _keys = {};
   final Set<String> _usedKeys = {};
-  final Map<S, List<S>> _pathsById = {};
   final Map<S, List<BasicBlueprint<S, E>>> _joinAncestors = {};
 
   _BlueprintIndex(BasicBlueprint<S, E> root, {this.formatState}) {
-    _indexTree(root, const []);
+    _indexTree(root);
     _collectJoinAncestors(root);
   }
 
@@ -1050,16 +1038,6 @@ final class _BlueprintIndex<S, E> {
     final key = _allocateKey(id);
     _keys[id] = key;
     return key;
-  }
-
-  /// Returns `true` when [sourceId] and [targetId] are identical or share an
-  /// ancestor-descendant relationship (where `local` vs `external` differs).
-  bool isHierarchicalRelation(S sourceId, S targetId) {
-    if (sourceId == targetId) return true;
-    final srcPath = _pathsById[sourceId];
-    final tgtPath = _pathsById[targetId];
-    if (srcPath == null || tgtPath == null) return false;
-    return _isPrefix(srcPath, tgtPath) || _isPrefix(tgtPath, srcPath);
   }
 
   /// Resolves an explicit ancestor owner when a [JoinBlueprint] targets an
@@ -1084,9 +1062,7 @@ final class _BlueprintIndex<S, E> {
     return null;
   }
 
-  void _indexTree(BasicBlueprint<S, E> node, List<S> ancestors) {
-    final path = [...ancestors, node.id];
-    _pathsById.putIfAbsent(node.id, () => path);
+  void _indexTree(BasicBlueprint<S, E> node) {
     stateKey(node.id);
     final children = switch (node) {
       CompositeBlueprint<S, E>(:final children) ||
@@ -1095,7 +1071,7 @@ final class _BlueprintIndex<S, E> {
     };
     if (children == null) return;
     for (final child in children) {
-      _indexTree(child, path);
+      _indexTree(child);
     }
   }
 
@@ -1117,14 +1093,6 @@ final class _BlueprintIndex<S, E> {
     if (formatState case final fmt?) return fmt(id);
     if (id is Enum) return id.name;
     return '$id';
-  }
-
-  bool _isPrefix(List<S> shorter, List<S> longer) {
-    if (shorter.length > longer.length) return false;
-    for (var i = 0; i < shorter.length; i++) {
-      if (shorter[i] != longer[i]) return false;
-    }
-    return true;
   }
 
   void _collectJoinAncestors(BasicBlueprint<S, E> root) {

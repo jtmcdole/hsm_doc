@@ -102,7 +102,7 @@ states:
 
         expect(
           prepared.userLibrarySource,
-          contains("hsmAction('_onEnterIdle')"),
+          contains("hsmAction('onEnterIdle')"),
         );
         expect(
           prepared.userLibrarySource,
@@ -137,7 +137,7 @@ states:
     );
 
     test(
-      'synthesizes Pass-2 enums for missing dot-shorthand & prefixed enums',
+      'proactively synthesizes same-library blueprint enums and Pass-2 stubs for extra missing symbols',
       () {
         const partialSnippet = '''
 final blueprint = MachineBlueprint<AuthState, AuthEvent>(
@@ -172,10 +172,23 @@ final blueprint = MachineBlueprint<AuthState, AuthEvent>(
           prepared.userLibrarySource,
           contains("hsmGuard('someCount >= 3')"),
         );
+        // Proactively synthesized directly inside the same library (no `part`).
+        expect(
+          prepared.userLibrarySource,
+          isNot(contains("part '__stubs.dart'")),
+        );
+        expect(prepared.userLibrarySource, contains('enum AuthState {'));
+        expect(prepared.userLibrarySource, contains('enum AuthEvent {'));
+        expect(
+          prepared.proactiveEnums['AuthState'],
+          containsAll(['root', 'idle', 'active']),
+        );
+        expect(
+          prepared.proactiveEnums['AuthEvent'],
+          containsAll(['login', 'ping']),
+        );
 
         const fakeCompilerError = '''
-lib/__user_blueprint.dart:10:40: Error: 'AuthState' isn't a type.
-lib/__user_blueprint.dart:10:51: Error: 'AuthEvent' isn't a type.
 lib/__user_blueprint.dart:20:46: Error: Undefined name 'SessionEntry'.
 lib/__user_blueprint.dart:26:26: Error: Undefined name 'kSessionTimeout'.
 ''';
@@ -184,20 +197,335 @@ lib/__user_blueprint.dart:26:26: Error: Undefined name 'kSessionTimeout'.
           errorLog: fakeCompilerError,
         );
         expect(stubs, isNotNull);
-        expect(stubs, contains("part of '__user_blueprint.dart';"));
+        expect(stubs, isNot(contains("part of '__user_blueprint.dart';")));
         expect(stubs, contains('enum AuthState {'));
-        expect(stubs, contains('root'));
-        expect(stubs, contains('idle'));
-        expect(stubs, contains('active'));
         expect(stubs, contains('enum AuthEvent {'));
-        expect(stubs, contains('login'));
-        expect(stubs, contains('ping'));
         expect(stubs, contains('enum SessionEntry { warm }'));
         expect(
           stubs,
           contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
         );
+
+        final pass2Source = prepared.withSameLibraryStubs(stubs!);
+        expect(pass2Source, contains('enum SessionEntry { warm }'));
+        expect(
+          pass2Source,
+          contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
+        );
       },
+    );
+
+    test(
+      'discovers dot-shorthand enums across defer lists, exitPoints lists, and never misclassifies kind/history',
+      () {
+        const snippet = '''
+final bp = PortMachineBlueprint<_MyState, _MyEvent, _MyEntry, _MyExit>(
+  name: 'ShorthandCoverage',
+  root: .composite(
+    id: .root,
+    initial: .alpha,
+    children: [
+      .composite(
+        id: .alpha,
+        defer: [.deferredEv],
+        entryPoints: {.warm: .to(target: .beta)},
+        exitPoints: [.aborted],
+        on: {
+          .go: .any([
+            .to(target: .beta, entry: .warm, kind: .external, history: .shallow),
+            .to(target: .gamma, kind: .local, history: .deep),
+            .to(exit: .aborted, kind: .internal, history: .none),
+          ]),
+        },
+        children: [
+          .composite(id: .beta),
+        ],
+      ),
+      .composite(id: .gamma),
+    ],
+  ),
+);
+''';
+        final prepared = preprocessor.prepare(snippet);
+        expect(
+          prepared.proactiveEnums['_MyState'],
+          containsAll(['root', 'alpha', 'beta', 'gamma']),
+        );
+        expect(
+          prepared.proactiveEnums['_MyEvent'],
+          containsAll(['go', 'deferredEv']),
+        );
+        expect(prepared.proactiveEnums['_MyEntry'], contains('warm'));
+        expect(prepared.proactiveEnums['_MyExit'], contains('aborted'));
+
+        // Never misclassify TransitionKind or HistoryType members as S or E.
+        for (final forbidden in const [
+          'external',
+          'local',
+          'internal',
+          'shallow',
+          'deep',
+          'none',
+        ]) {
+          expect(
+            prepared.proactiveEnums['_MyState'],
+            isNot(contains(forbidden)),
+          );
+          expect(
+            prepared.proactiveEnums['_MyEvent'],
+            isNot(contains(forbidden)),
+          );
+        }
+
+        // BlueprintImportException formats analyzer errors & stub summary.
+        final ex = BlueprintImportException(
+          diagnostics: const [
+            "__user_blueprint.dart:12:5: The getter 'foo' isn't defined.",
+          ],
+          synthesizedStubs: prepared.initialStubsSource,
+          dartVersion: '3.14.0',
+        );
+        expect('$ex', contains('BlueprintImportException'));
+        expect('$ex', contains('__user_blueprint.dart:12:5'));
+        expect('$ex', contains('enum _MyState'));
+      },
+    );
+
+    test(
+      'imports offline-sync-engine with private _SyncState/_SyncEvent, .choice, .any, history, kind, and expression guards end-to-end',
+      () async {
+        const offlineSyncSnippet = '''
+final syncBlueprint = MachineBlueprint<_SyncState, _SyncEvent>(
+  name: 'offline-sync-engine',
+  root: .composite(
+    id: .root,
+    initial: .offline,
+    children: [
+      .composite(
+        id: .offline,
+        entry: _enterOffline,
+        defer: const {.flush},
+        on: {
+          .enqueue: .any([
+            .to(
+              target: .syncing,
+              guard: (_, _) => hasCachedToken && !_isLocked,
+              action: _clearTransientErrors,
+              kind: .external,
+            ),
+            .to(target: .queued),
+          ]),
+        },
+      ),
+      .composite(
+        id: .queued,
+        on: {
+          .online: .to(target: .syncing, history: .shallow),
+        },
+      ),
+      .composite(
+        id: .syncing,
+        initial: .uploading,
+        doActivity: _runSyncLoop,
+        on: {
+          .syncFailed: .to(target: .evaluateRetry),
+          .syncComplete: .to(target: .done, kind: .external),
+        },
+        children: [
+          .composite(id: .uploading),
+          .composite(id: .downloading),
+        ],
+      ),
+      .choice(
+        id: .evaluateRetry,
+        transitions: [
+          .to(
+            target: .syncing,
+            guard: (_, _) => retryCount < maxRetries,
+          ),
+        ],
+        defaultTransition: .to(
+          target: .backoff,
+          action: _scheduleBackoff,
+        ),
+      ),
+      .composite(
+        id: .backoff,
+        after: [
+          .to(
+            duration: const Duration(seconds: 30),
+            target: .syncing,
+          ),
+        ],
+      ),
+      .finish(id: .done),
+    ],
+  ),
+);
+''';
+
+        final prepared = preprocessor.prepare(offlineSyncSnippet);
+        expect(prepared.blueprintTypeArgs.state, '_SyncState');
+        expect(prepared.blueprintTypeArgs.event, '_SyncEvent');
+        expect(
+          prepared.proactiveEnums['_SyncState'],
+          containsAll([
+            'root',
+            'offline',
+            'queued',
+            'syncing',
+            'uploading',
+            'downloading',
+            'evaluateRetry',
+            'backoff',
+            'done',
+          ]),
+        );
+        expect(
+          prepared.proactiveEnums['_SyncEvent'],
+          containsAll([
+            'enqueue',
+            'flush',
+            'online',
+            'syncFailed',
+            'syncComplete',
+          ]),
+        );
+        expect(
+          prepared.proactiveEnums['_SyncState'],
+          isNot(contains('external')),
+        );
+        expect(
+          prepared.proactiveEnums['_SyncState'],
+          isNot(contains('shallow')),
+        );
+        expect(
+          prepared.userLibrarySource,
+          contains("hsmGuard('hasCachedToken && !_isLocked')"),
+        );
+        expect(
+          prepared.userLibrarySource,
+          contains("hsmGuard('retryCount < maxRetries')"),
+        );
+        expect(
+          prepared.userLibrarySource,
+          contains("hsmAction('_clearTransientErrors')"),
+        );
+
+        // Compile, analyze (zero errors on BOTH __user_blueprint.dart &
+        // bin/__extract.dart), execute, and verify toDartCode() round-trip!
+        final tmpDir = Directory.systemTemp.createTempSync('hsm_offline_sync_');
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        final hsmPkgRoot = _findHsmPackageRoot();
+        File('${tmpDir.path}/pubspec.yaml').writeAsStringSync('''
+name: hsm_import_sandbox
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  hierarchical_state_machine:
+    path: $hsmPkgRoot
+''');
+        final libDir = Directory('${tmpDir.path}/lib')..createSync();
+        final binDir = Directory('${tmpDir.path}/bin')..createSync();
+        File(
+          '${libDir.path}/__hsm_yaml_shim.dart',
+        ).writeAsStringSync(kHsmYamlShimSource);
+        File(
+          '${libDir.path}/__hsm_harness.dart',
+        ).writeAsStringSync(kHsmWorkerHarnessSource);
+        File(
+          '${libDir.path}/__user_blueprint.dart',
+        ).writeAsStringSync(prepared.userLibrarySource);
+        File(
+          '${binDir.path}/__extract.dart',
+        ).writeAsStringSync(kHsmWorkerExtractMainSource);
+
+        final dartBin = _findDartExecutable();
+        final pubGet = await Process.run(dartBin, [
+          'pub',
+          'get',
+          '--offline',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pubGet.exitCode,
+          0,
+          reason: '${pubGet.stdout}\n${pubGet.stderr}',
+        );
+
+        final analyze = await Process.run(dartBin, [
+          'analyze',
+          'lib/__user_blueprint.dart',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          analyze.exitCode,
+          0,
+          reason:
+              'Same-library private enums must analyze cleanly:\n'
+              '${analyze.stdout}\n${analyze.stderr}',
+        );
+
+        final run = await Process.run(dartBin, [
+          'run',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+        final yaml = preprocessor.extractYamlFromConsole('${run.stdout}');
+        expect(yaml, isNotNull);
+        expect(yaml, contains('machine: offline-sync-engine\n'));
+        expect(
+          yaml,
+          contains(
+            'guard: "hasCachedToken && !_isLocked", action: _clearTransientErrors, kind: external',
+          ),
+        );
+        expect(yaml, contains('guard: "retryCount < maxRetries"'));
+        expect(yaml, contains('online: { to: syncing, history: shallow }'));
+        expect(yaml, isNot(contains('kind: local')));
+
+        final analysis = const StudioAnalyzer().analyze(yaml!);
+        expect(
+          analysis.hasErrors,
+          isFalse,
+          reason: 'Extracted YAML had errors: ${analysis.diagnostics}\n$yaml',
+        );
+
+        // Verify exported Dart skeleton from the imported YAML is public,
+        // has zero private Hooks methods, and passes `dart analyze --fatal-infos`.
+        final exportedDart = analysis.document!.toDartCode();
+        expect(
+          exportedDart,
+          contains('abstract interface class OfflineSyncEngineHooks {'),
+        );
+        expect(exportedDart, contains('bool get hasCachedToken;'));
+        expect(exportedDart, contains('bool get isLocked;'));
+        expect(exportedDart, contains('int get retryCount;'));
+        expect(exportedDart, contains('int get maxRetries;'));
+        expect(exportedDart, contains('void clearTransientErrors('));
+        expect(exportedDart, contains('void enterOffline();'));
+        expect(exportedDart, isNot(contains('void _')));
+        expect(exportedDart, isNot(contains('get _')));
+
+        File(
+          '${libDir.path}/exported_offline_sync.dart',
+        ).writeAsStringSync(exportedDart);
+        final analyzeExport = await Process.run(dartBin, [
+          'analyze',
+          '--fatal-infos',
+          'lib/exported_offline_sync.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          analyzeExport.exitCode,
+          0,
+          reason:
+              'Exported offline-sync-engine Dart failed dart analyze:\n'
+              '${analyzeExport.stdout}\n${analyzeExport.stderr}',
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
     );
 
     test(
@@ -225,6 +553,199 @@ lib/__user_blueprint.dart:26:26: Error: Undefined name 'kSessionTimeout'.
         'machine: Demo\ninitial: a\nstates:\n  a: {}\n',
       );
     });
+
+    test(
+      'normalizes conventional hook/self receivers, arrow closures, and block closures while preserving domain receivers',
+      () {
+        // Simple property-access tear-offs on conventional receivers.
+        expect(
+          preprocessor.extractCallbackLabel('hooks.enterUnconnected'),
+          'enterUnconnected',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('customHooks.enterUnconnected'),
+          'enterUnconnected',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('this._enterUnconnected'),
+          '_enterUnconnected',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('hooks.hooks.enterUnconnected'),
+          'enterUnconnected',
+        );
+        // Domain receivers and chained `.hooks.` members stay intact.
+        expect(
+          preprocessor.extractCallbackLabel('_authService.verify'),
+          '_authService.verify',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('service.hooks.enterUnconnected'),
+          'service.hooks.enterUnconnected',
+        );
+
+        // Arrow closures (bare & hooks-prefixed & string literal safety).
+        expect(
+          preprocessor.extractCallbackLabel('() => retryCount >= 3'),
+          'retryCount >= 3',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('() => hooks.retryCount >= 3'),
+          'retryCount >= 3',
+        );
+        expect(
+          preprocessor.extractCallbackLabel(
+            '(_, _) => hooks.attempts < hooks.maxAttempts && hooks.isReady',
+          ),
+          'attempts < maxAttempts && isReady',
+        );
+        expect(
+          preprocessor.extractCallbackLabel(
+            "(_, _) => hooks.status == 'this.ok'",
+          ),
+          "status == 'this.ok'",
+        );
+
+        // Single-statement & multiline block closures.
+        expect(
+          preprocessor.extractCallbackLabel('() { attempts += 1; }'),
+          'attempts += 1',
+        );
+        expect(
+          preprocessor.extractCallbackLabel('() {\n  hooks.attempts += 1;\n}'),
+          'attempts += 1',
+        );
+        expect(
+          preprocessor.extractCallbackLabel(
+            '(_, _) {\n  return hooks.retryCount >= 3;\n}',
+          ),
+          'retryCount >= 3',
+        );
+        expect(
+          preprocessor.extractCallbackLabel(
+            '(_, _) {\n  _recordAuthError(\n    event,\n    data,\n  );\n}',
+          ),
+          '_recordAuthError',
+        );
+      },
+    );
+
+    test(
+      'round-trips toDartCode() through DartBlueprintPreprocessor and worker harness with exact YAML_1 == YAML_2 equivalence',
+      () async {
+        const ftermYaml1 = '''
+machine: fterm-relay-connection
+initial: recoverable
+states:
+  recoverable:
+    initial: unconnected
+    on:
+      connectFailed: reconnecting
+      disconnected: reconnecting
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      authFailed: { to: authFailed, action: recordAuthError, kind: external }
+      unconnected: unconnected
+    states:
+      unconnected:
+        entry: enterUnconnected
+      connecting:
+        entry: enterConnecting
+      authenticated:
+        entry: enterAuthenticated
+      reconnecting:
+        entry: enterReconnecting
+  authFailed:
+    entry: enterAuthFailed
+    on:
+      connecting: connecting
+      authAccepted: authenticated
+      sessionDirectory: authenticated
+      unconnected: unconnected
+      authFailed: { action: onRepeatAuthFailed }
+''';
+
+        const exprGuardYaml1 = '''
+machine: ExprRoundTrip
+initial: waiting
+states:
+  waiting:
+    entry: onEnter
+    on:
+      retry:
+        - { to: running, guard: "attempts < maxAttempts && isReady", action: startRun, kind: external }
+        - { guard: canRetry, action: recordAuthError }
+    after:
+      10s: { to: failed, guard: "retryCount >= 3", action: notifyOps, kind: external }
+  running:
+    on:
+      complete: { to: done, guard: "!hasError && score >= 0.5", kind: external }
+  failed:
+    type: terminate
+  done:
+    type: final
+''';
+
+        final tmpDir = Directory.systemTemp.createTempSync('hsm_rt_harness_');
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        final hsmPkgRoot = _findHsmPackageRoot();
+        File('${tmpDir.path}/pubspec.yaml').writeAsStringSync('''
+name: hsm_import_sandbox
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  hierarchical_state_machine:
+    path: $hsmPkgRoot
+''');
+        final libDir = Directory('${tmpDir.path}/lib')..createSync();
+        final binDir = Directory('${tmpDir.path}/bin')..createSync();
+        File(
+          '${libDir.path}/__hsm_yaml_shim.dart',
+        ).writeAsStringSync(kHsmYamlShimSource);
+        File(
+          '${libDir.path}/__hsm_harness.dart',
+        ).writeAsStringSync(kHsmWorkerHarnessSource);
+        File(
+          '${binDir.path}/__extract.dart',
+        ).writeAsStringSync(kHsmWorkerExtractMainSource);
+
+        final dartBin = _findDartExecutable();
+        final pubGet = await Process.run(dartBin, [
+          'pub',
+          'get',
+          '--offline',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pubGet.exitCode,
+          0,
+          reason: '${pubGet.stdout}\n${pubGet.stderr}',
+        );
+
+        for (final yaml1 in [ftermYaml1, exprGuardYaml1]) {
+          final generatedDart = parseHsmYaml(yaml1).toDartCode();
+          final prepared = preprocessor.prepare(generatedDart);
+          File(
+            '${libDir.path}/__user_blueprint.dart',
+          ).writeAsStringSync(prepared.userLibrarySource);
+
+          final run = await Process.run(dartBin, [
+            'run',
+            'bin/__extract.dart',
+          ], workingDirectory: tmpDir.path);
+          expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+          final yaml2 = preprocessor.extractYamlFromConsole('${run.stdout}');
+          expect(yaml2, isNotNull);
+          expect(yaml2, yaml1);
+          expect(yaml2, isNot(contains('kind: local')));
+          expect(yaml2, isNot(contains('hooks.')));
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 
   group('StudioPage Import Dart & Export Dart UI integration', () {
@@ -344,4 +865,33 @@ states:
       },
     );
   });
+}
+
+String _findHsmPackageRoot() {
+  final pubCache =
+      Platform.environment['PUB_CACHE'] ??
+      '${Platform.environment['HOME']}/.pub-cache';
+  final candidate = Directory(
+    '$pubCache/hosted/pub.dev/hierarchical_state_machine-4.0.0',
+  );
+  if (candidate.existsSync()) return candidate.path;
+  final localSibling = Directory(
+    '${Directory.current.parent.parent.parent.path}/hierarchical-state-machine.dart',
+  );
+  if (localSibling.existsSync()) return localSibling.path;
+  throw StateError('Could not locate hierarchical_state_machine 4.0.0');
+}
+
+String _findDartExecutable() {
+  final resolved = Platform.resolvedExecutable;
+  if (resolved.endsWith('/dart') || resolved.endsWith(r'\dart.exe')) {
+    return resolved;
+  }
+  final pathEnv = Platform.environment['PATH'] ?? '';
+  for (final dir in pathEnv.split(Platform.isWindows ? ';' : ':')) {
+    if (dir.isEmpty) continue;
+    final exe = File('$dir/${Platform.isWindows ? 'dart.exe' : 'dart'}');
+    if (exe.existsSync()) return exe.path;
+  }
+  return 'dart';
 }
