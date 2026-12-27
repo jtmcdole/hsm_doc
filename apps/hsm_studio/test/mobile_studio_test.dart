@@ -198,18 +198,23 @@ states:
         );
         await tester.pumpAndSettle();
 
-        viewport.setTransform(scale: 1.0, translation: Offset.zero);
+        final idleCard = viewModel.scene!.cards.firstWhere(
+          (c) => c.id == 'idle',
+        );
+        // Position `idle` squarely inside the 390x844 mobile viewport at 1:1.
+        viewport.setTransform(
+          scale: 1.0,
+          translation: Offset(
+            -idleCard.rect.left + 24,
+            -idleCard.rect.top + 24,
+          ),
+        );
         await tester.pump();
 
         final canvasTopLeft = tester.getTopLeft(
           find.byKey(const Key('hsm_scene_canvas')),
         );
-        final idleCard = viewModel.scene!.cards.firstWhere(
-          (c) => c.id == 'idle',
-        );
-        final idleHeaderGlobal =
-            canvasTopLeft +
-            Offset(idleCard.rect.left + 20, idleCard.rect.top + 12);
+        final idleHeaderGlobal = canvasTopLeft + const Offset(44, 36);
 
         // Single tap pins selection and reveals bottom Selection Chip.
         await tester.tapAt(idleHeaderGlobal);
@@ -244,7 +249,9 @@ states:
           (r) => r.sourceKey == 'state:idle#on:warmStart',
         );
         final warmGlobal =
-            canvasTopLeft + Offset(warmRow.rect.centerX, warmRow.rect.centerY);
+            canvasTopLeft +
+            viewport.translation +
+            Offset(warmRow.rect.centerX, warmRow.rect.centerY);
         await tester.tapAt(warmGlobal);
         await tester.pump(const Duration(milliseconds: 60));
         await tester.tapAt(warmGlobal);
@@ -340,6 +347,159 @@ states:
           (viewport.translation - translationBeforeLift).distance,
           lessThan(25.0),
         );
+      },
+    );
+
+    testWidgets(
+      'auto-defaults to TB in portrait and flips to LR on landscape rotation without mutating YAML',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: _FakeExportService(),
+          storage: MemoryStudioStorage(),
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        final initialYaml = viewModel.yamlSource;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Portrait 390x844 defaults non-destructively to TB without editing YAML.
+        expect(viewModel.userDirectionOverride, isNull);
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewModel.yamlSource, initialYaml);
+        final portraitScene = viewModel.scene!;
+        expect(
+          portraitScene.canvas.height,
+          greaterThan(portraitScene.canvas.width),
+        );
+
+        // Rotate viewport to landscape 844x390 -> automatically flips to LR & fits.
+        tester.view.physicalSize = const Size(844, 390);
+        await tester.pumpAndSettle();
+
+        expect(viewModel.userDirectionOverride, isNull);
+        expect(viewModel.effectiveDirection, LayoutDirection.lr);
+        expect(viewModel.yamlSource, initialYaml);
+        final landscapeScene = viewModel.scene!;
+        expect(
+          landscapeScene.canvas.width,
+          greaterThan(landscapeScene.canvas.height),
+        );
+        expect(viewport.scale, greaterThan(0.0));
+        expect(viewport.scale, lessThanOrEqualTo(1.0));
+
+        // Explicitly tapping TB locks userDirectionOverride without mutating YAML.
+        await tester.tap(find.byKey(const Key('hsm_dir_tb')));
+        await tester.pumpAndSettle();
+        expect(viewModel.userDirectionOverride, LayoutDirection.tb);
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewModel.yamlSource, initialYaml);
+
+        // Rotating portrait -> landscape keeps explicit TB override locked.
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(844, 390);
+        await tester.pumpAndSettle();
+        expect(viewModel.userDirectionOverride, LayoutDirection.tb);
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewModel.yamlSource, initialYaml);
+      },
+    );
+
+    testWidgets(
+      'preserves manual zoom level across orientation flips until Fit resets auto-fit',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: _FakeExportService(),
+          storage: MemoryStudioStorage(),
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewport.hasManualZoom, isFalse);
+
+        // User zooms in manually (e.g. pinch / zoom controls) to ~1.8x.
+        viewport.setTransform(
+          scale: 1.8,
+          translation: viewport.translation,
+          manualZoom: true,
+        );
+        await tester.pump();
+        expect(viewport.hasManualZoom, isTrue);
+
+        // Rotate portrait -> landscape (TB -> LR): exact 1.8x zoom is preserved!
+        tester.view.physicalSize = const Size(844, 390);
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.lr);
+        expect(viewport.scale, closeTo(1.8, 1e-4));
+        expect(viewport.hasManualZoom, isTrue);
+
+        // Rotate landscape -> portrait (LR -> TB): exact 1.8x zoom still preserved!
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewport.scale, closeTo(1.8, 1e-4));
+
+        // Explicitly toggling LR <-> TB via toolbar also preserves exact 1.8x zoom!
+        await tester.tap(find.byKey(const Key('hsm_dir_lr')));
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.lr);
+        expect(viewport.scale, closeTo(1.8, 1e-4));
+
+        await tester.tap(find.byKey(const Key('hsm_dir_tb')));
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        expect(viewport.scale, closeTo(1.8, 1e-4));
+
+        // Tapping Fit re-enables auto-fit mode so subsequent toggles/rotations fit again.
+        await tester.tap(find.byKey(const Key('hsm_zoom_fit')));
+        await tester.pumpAndSettle();
+        expect(viewport.hasManualZoom, isFalse);
+        expect(viewport.scale, lessThan(1.0));
+
+        await tester.tap(find.byKey(const Key('hsm_dir_lr')));
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.lr);
+        expect(viewport.scale, lessThanOrEqualTo(1.0));
+        expect(viewport.hasManualZoom, isFalse);
       },
     );
 

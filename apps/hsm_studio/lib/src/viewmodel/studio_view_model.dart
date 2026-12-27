@@ -70,7 +70,10 @@ final class StudioViewModel extends ChangeNotifier {
   List<StudioDiagnostic> _diagnostics = const [];
   bool _showingStaleScene = false;
 
-  LayoutDirection? _directionOverride;
+  LayoutDirection? _userDirectionOverride;
+  bool _viewportIsDesktop = true;
+  LayoutDirection _viewportAutoDirection = .lr;
+  bool _yamlHasExplicitDirection = false;
   final Set<String> _collapsedCardIds = {};
 
   String? _caretSourceKey;
@@ -170,9 +173,21 @@ final class StudioViewModel extends ChangeNotifier {
   /// Whether the canvas is displaying the last valid scene while errors exist.
   bool get showingStaleScene => _showingStaleScene;
 
-  /// Active layout direction (`lr` or `tb`), honoring toolbar override.
-  LayoutDirection get effectiveDirection =>
-      _directionOverride ?? _document?.direction ?? .lr;
+  /// Explicit non-destructive direction override chosen via the toolbar
+  /// (`null` when following automatic orientation / YAML defaults).
+  LayoutDirection? get userDirectionOverride => _userDirectionOverride;
+
+  /// Active layout direction (`lr` or `tb`), computed non-destructively:
+  /// 1. [userDirectionOverride] if the user explicitly clicked `LR`/`TB`.
+  /// 2. YAML's explicit `direction:` declaration on desktop (`width >= 768`).
+  /// 3. Viewport aspect ratio (`height > width ? tb : lr`).
+  LayoutDirection get effectiveDirection {
+    if (_userDirectionOverride case final manual?) return manual;
+    if (_viewportIsDesktop && _yamlHasExplicitDirection && _document != null) {
+      return _document!.direction;
+    }
+    return _viewportAutoDirection;
+  }
 
   /// State IDs interactively collapsed by the user.
   Set<String> get collapsedCardIds => Set.unmodifiable(_collapsedCardIds);
@@ -240,7 +255,7 @@ final class StudioViewModel extends ChangeNotifier {
   /// Loads the preset with [presetId], resetting collapse and direction state.
   void selectPreset(String presetId) {
     final preset = _samples.findById(presetId);
-    _directionOverride = null;
+    _userDirectionOverride = null;
     _loadProgrammaticSource(
       preset.yaml,
       presetId: preset.id,
@@ -249,18 +264,37 @@ final class StudioViewModel extends ChangeNotifier {
     _storage.writeDraft(_yamlSource);
   }
 
-  /// Sets live layout direction override (`lr` or `tb`) and re-layouts.
+  /// Updates viewport aspect-ratio metrics for automatic portrait (`TB`) /
+  /// landscape (`LR`) defaulting without mutating [yamlSource].
+  ///
+  /// Returns `true` when the derived [effectiveDirection] flipped and the
+  /// scene was re-laid out.
+  bool updateViewportOrientation({
+    required double width,
+    required double height,
+    double desktopBreakpoint = 768.0,
+  }) {
+    if (width <= 0 || height <= 0) return false;
+    final prevEffective = effectiveDirection;
+    _viewportIsDesktop = width >= desktopBreakpoint;
+    _viewportAutoDirection = height > width ? .tb : .lr;
+    final nextEffective = effectiveDirection;
+    if (nextEffective == prevEffective) return false;
+    _relayoutCurrentDocument();
+    notifyListeners();
+    return true;
+  }
+
+  /// Sets an explicit non-destructive layout direction override (`lr` or `tb`)
+  /// and re-layouts without modifying [yamlSource].
   void setDirection(LayoutDirection direction) {
-    if (effectiveDirection == direction) return;
-    _directionOverride = direction;
-    final doc = _document;
-    if (doc != null && !hasErrors) {
-      _scene = _layouter.layout(
-        doc,
-        collapsedIds: _collapsedCardIds,
-        direction: _directionOverride,
-      );
+    if (_userDirectionOverride == direction &&
+        effectiveDirection == direction) {
+      return;
     }
+    final changed = effectiveDirection != direction;
+    _userDirectionOverride = direction;
+    if (changed) _relayoutCurrentDocument();
     _statusMessage = 'Layout direction: ${direction.name.toUpperCase()}';
     notifyListeners();
   }
@@ -358,7 +392,7 @@ final class StudioViewModel extends ChangeNotifier {
     _scene = _layouter.layout(
       doc,
       collapsedIds: _collapsedCardIds,
-      direction: _directionOverride,
+      direction: effectiveDirection,
     );
     notifyListeners();
   }
@@ -444,6 +478,7 @@ final class StudioViewModel extends ChangeNotifier {
   }) {
     _activePresetId = presetId;
     _yamlSource = yaml;
+    _userDirectionOverride = null;
     _editorSyncVersion++;
     _collapsedCardIds.clear();
     _hoveredSourceKey = null;
@@ -454,7 +489,18 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _relayoutCurrentDocument() {
+    final doc = _document;
+    if (doc == null || hasErrors) return;
+    _scene = _layouter.layout(
+      doc,
+      collapsedIds: _collapsedCardIds,
+      direction: effectiveDirection,
+    );
+  }
+
   void _rebuildFromYaml() {
+    _yamlHasExplicitDirection = _hasExplicitRootDirection(_yamlSource);
     final analysis = _analyzer.analyze(_yamlSource);
     _spanIndex = analysis.spanIndex;
     _diagnostics = analysis.diagnostics;
@@ -465,12 +511,26 @@ final class StudioViewModel extends ChangeNotifier {
       _scene = _layouter.layout(
         analysis.document!,
         collapsedIds: _collapsedCardIds,
-        direction: _directionOverride,
+        direction: effectiveDirection,
       );
     } else {
       _showingStaleScene = _scene != null;
     }
   }
+
+  bool _hasExplicitRootDirection(String yaml) {
+    for (final line in yaml.split('\n')) {
+      if (line.isEmpty || line.startsWith(' ') || line.startsWith('\t')) {
+        continue;
+      }
+      final trimmed = line.trim();
+      if (trimmed.startsWith('#')) continue;
+      if (_rootDirectionLine.hasMatch(trimmed)) return true;
+    }
+    return false;
+  }
+
+  static final _rootDirectionLine = RegExp(r'^direction\s*:\s*[^#\s]');
 
   void _scheduleDraftSave() {
     _draftTimer?.cancel();

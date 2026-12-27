@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:hsm_diagram/hsm_diagram.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
 import 'code_editor_pane.dart';
+import 'hit_test.dart';
 import 'scene_canvas_view.dart';
 import 'scene_painter.dart';
 
@@ -54,6 +56,8 @@ final class _StudioPageState extends State<StudioPage>
 
   double _editorFraction = 0.38;
   bool _mobileDrawerOpen = false;
+  bool? _lastViewportDesktop;
+  LayoutDirection? _lastViewportAutoDir;
 
   @override
   void initState() {
@@ -137,12 +141,53 @@ final class _StudioPageState extends State<StudioPage>
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        _syncViewportOrientation(constraints.biggest);
         final isCompact = constraints.maxWidth < kCompactBreakpoint;
         return isCompact
             ? _buildMobileShell(constraints.maxWidth)
             : _buildDesktopShell();
       },
     );
+  }
+
+  void _syncViewportOrientation(Size size) {
+    if (size.isEmpty) return;
+    final isDesktop = size.width >= kCompactBreakpoint;
+    final autoDir = size.height > size.width
+        ? LayoutDirection.tb
+        : LayoutDirection.lr;
+    if (_lastViewportDesktop == isDesktop && _lastViewportAutoDir == autoDir) {
+      return;
+    }
+    _lastViewportDesktop = isDesktop;
+    _lastViewportAutoDir = autoDir;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final flipped = widget.viewModel.updateViewportOrientation(
+        width: size.width,
+        height: size.height,
+        desktopBreakpoint: kCompactBreakpoint,
+      );
+      if (flipped) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _applyDirectionViewport(),
+        );
+      }
+    });
+  }
+
+  void _applyDirectionViewport() {
+    if (!mounted) return;
+    if (!_viewportController.hasManualZoom) {
+      _fitScene();
+      return;
+    }
+    final scene = widget.viewModel.scene;
+    final spotKey = widget.viewModel.activeSpotlightKey;
+    final focusBounds = scene != null && spotKey != null
+        ? boundsForSourceKey(scene, spotKey)
+        : null;
+    _viewportController.centerAtCurrentZoom(scene, focusBounds: focusBounds);
   }
 
   Widget _buildDesktopShell() {
@@ -154,6 +199,7 @@ final class _StudioPageState extends State<StudioPage>
             viewModel: widget.viewModel,
             viewportController: _viewportController,
             onFit: _fitScene,
+            onDirectionChanged: _applyDirectionViewport,
             onReset100: _resetZoom100,
             onZoomIn: _zoomIn,
             onZoomOut: _zoomOut,
@@ -186,6 +232,7 @@ final class _StudioPageState extends State<StudioPage>
                   viewModel: widget.viewModel,
                   onOpenYaml: _openMobileDrawer,
                   onFit: _fitScene,
+                  onDirectionChanged: _applyDirectionViewport,
                   onOverflowAction: _handleMobileOverflow,
                 ),
                 Expanded(
@@ -338,12 +385,14 @@ final class _MobileStudioTopBar extends StatelessWidget {
   final StudioViewModel viewModel;
   final VoidCallback onOpenYaml;
   final VoidCallback onFit;
+  final VoidCallback onDirectionChanged;
   final ValueChanged<_MobileOverflowAction> onOverflowAction;
 
   const _MobileStudioTopBar({
     required this.viewModel,
     required this.onOpenYaml,
     required this.onFit,
+    required this.onDirectionChanged,
     required this.onOverflowAction,
   });
 
@@ -380,7 +429,7 @@ final class _MobileStudioTopBar extends StatelessWidget {
               const SizedBox(width: 6),
               _DirectionToggle(
                 viewModel: viewModel,
-                onFit: onFit,
+                onChanged: onDirectionChanged,
                 compact: true,
               ),
               const SizedBox(width: 4),
@@ -643,6 +692,7 @@ final class _StudioToolbar extends StatelessWidget {
   final StudioViewModel viewModel;
   final CanvasViewportController viewportController;
   final VoidCallback onFit;
+  final VoidCallback onDirectionChanged;
   final VoidCallback onReset100;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
@@ -651,6 +701,7 @@ final class _StudioToolbar extends StatelessWidget {
     required this.viewModel,
     required this.viewportController,
     required this.onFit,
+    required this.onDirectionChanged,
     required this.onReset100,
     required this.onZoomIn,
     required this.onZoomOut,
@@ -690,7 +741,10 @@ final class _StudioToolbar extends StatelessWidget {
                 const SizedBox(width: 12),
                 _PresetDropdown(viewModel: viewModel, onFit: onFit),
                 const SizedBox(width: 10),
-                _DirectionToggle(viewModel: viewModel, onFit: onFit),
+                _DirectionToggle(
+                  viewModel: viewModel,
+                  onChanged: onDirectionChanged,
+                ),
                 const _ToolbarSeparator(),
                 _ToolbarIconButton(
                   key: const Key('hsm_zoom_out'),
@@ -830,12 +884,12 @@ final class _PresetDropdown extends StatelessWidget {
 
 final class _DirectionToggle extends StatelessWidget {
   final StudioViewModel viewModel;
-  final VoidCallback onFit;
+  final VoidCallback onChanged;
   final bool compact;
 
   const _DirectionToggle({
     required this.viewModel,
-    required this.onFit,
+    required this.onChanged,
     this.compact = false,
   });
 
@@ -858,7 +912,7 @@ final class _DirectionToggle extends StatelessWidget {
             active: isLr,
             onTap: () {
               viewModel.setDirection(.lr);
-              WidgetsBinding.instance.addPostFrameCallback((_) => onFit());
+              WidgetsBinding.instance.addPostFrameCallback((_) => onChanged());
             },
           ),
           _segment(
@@ -867,7 +921,7 @@ final class _DirectionToggle extends StatelessWidget {
             active: !isLr,
             onTap: () {
               viewModel.setDirection(.tb);
-              WidgetsBinding.instance.addPostFrameCallback((_) => onFit());
+              WidgetsBinding.instance.addPostFrameCallback((_) => onChanged());
             },
           ),
         ],

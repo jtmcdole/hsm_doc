@@ -19,6 +19,7 @@ final class CanvasViewportController extends ChangeNotifier {
   double _scale = 1.0;
   Offset _translation = Offset.zero;
   Size _viewportSize = Size.zero;
+  bool _hasManualZoom = false;
 
   /// Current zoom scale (`0.15..4.0`).
   double get scale => _scale;
@@ -29,14 +30,27 @@ final class CanvasViewportController extends ChangeNotifier {
   /// Latest measured viewport dimensions.
   Size get viewportSize => _viewportSize;
 
+  /// Whether the user has explicitly set a custom zoom level (via pinch,
+  /// wheel, `+`/`-`, or `100%`) that should be preserved across rotations
+  /// until [fitToScene] is invoked again.
+  bool get hasManualZoom => _hasManualZoom;
+
   /// Updates the measured viewport size without triggering listeners.
   void setViewportSize(Size size) {
     _viewportSize = size;
   }
 
   /// Directly sets [scale] and [translation].
-  void setTransform({required double scale, required Offset translation}) {
+  ///
+  /// Pass [manualZoom] to explicitly mark or clear [hasManualZoom]; omit to
+  /// leave the existing manual-zoom state unchanged.
+  void setTransform({
+    required double scale,
+    required Offset translation,
+    bool? manualZoom,
+  }) {
     final clamped = scale.clamp(kMinCanvasScale, kMaxCanvasScale);
+    if (manualZoom != null) _hasManualZoom = manualZoom;
     if ((clamped - _scale).abs() < 1e-5 &&
         (translation - _translation).distance < 0.05) {
       return;
@@ -63,11 +77,13 @@ final class CanvasViewportController extends ChangeNotifier {
     final scenePoint = viewportToScene(anchor);
     _scale = nextScale;
     _translation = anchor - scenePoint * nextScale;
+    _hasManualZoom = true;
     notifyListeners();
   }
 
   /// Resets zoom to `100%` centered on [scene] when available.
   void resetTo100(PositionedScene? scene) {
+    _hasManualZoom = true;
     if (scene == null || _viewportSize.isEmpty) {
       setTransform(scale: 1.0, translation: Offset.zero);
       return;
@@ -90,7 +106,22 @@ final class CanvasViewportController extends ChangeNotifier {
         .clamp(kMinCanvasScale, kMaxCanvasScale);
     final dx = (_viewportSize.width - scene.canvas.width * targetScale) / 2;
     final dy = (_viewportSize.height - scene.canvas.height * targetScale) / 2;
-    setTransform(scale: targetScale, translation: Offset(dx, dy));
+    setTransform(
+      scale: targetScale,
+      translation: Offset(dx, dy),
+      manualZoom: false,
+    );
+  }
+
+  /// Recenters [scene] (or [focusBounds] when provided) in the current
+  /// viewport while preserving the current zoom [scale].
+  void centerAtCurrentZoom(PositionedScene? scene, {Rect2D? focusBounds}) {
+    if (scene == null || _viewportSize.isEmpty) return;
+    final targetX = focusBounds?.centerX ?? (scene.canvas.width / 2);
+    final targetY = focusBounds?.centerY ?? (scene.canvas.height / 2);
+    final dx = _viewportSize.width / 2 - targetX * _scale;
+    final dy = _viewportSize.height / 2 - targetY * _scale;
+    setTransform(scale: _scale, translation: Offset(dx, dy));
   }
 
   /// Converts a viewport-local [point] into scene coordinates.
@@ -347,9 +378,11 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
     _lastFocalPoint = details.localFocalPoint;
     _lastRawScale = details.scale;
 
+    final zoomed = (nextScale - currentScale).abs() > 1e-4;
     widget.viewportController.setTransform(
       scale: nextScale,
       translation: nextTranslation,
+      manualZoom: zoomed ? true : null,
     );
   }
 
@@ -428,8 +461,9 @@ final class _SceneCanvasViewState extends State<SceneCanvasView>
     }
     _didInitialFit = true;
     _lastFittedSyncVersion = widget.viewModel.editorSyncVersion;
+    if (widget.viewportController.hasManualZoom) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && !widget.viewportController.hasManualZoom) {
         widget.viewportController.fitToScene(widget.viewModel.scene);
       }
     });
