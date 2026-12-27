@@ -5,9 +5,13 @@ Blender-inspired statechart layout, S-curve corridor routing, SVG rendering, and
 ## Packages
 
 - [`packages/hsm_diagram`](packages/hsm_diagram): Pure-Dart `.hsm.yaml` parser (`checked_yaml` + `json_serializable`), semantic validator, `PositionedScene` IR, LR layout engine, 1D-tracked S-curve and corridor router, standalone dark-mode SVG encoder, and `hsm` CLI.
-- [`packages/hsm_blueprint_export`](packages/hsm_blueprint_export): Pure-Dart exporter converting `hierarchical_state_machine` (`^4.0.0`) `PortMachineBlueprint` trees to `HsmDocument`, `.hsm.yaml`, `PositionedScene`, and SVG.
+- [`packages/hsm_blueprint_export`](packages/hsm_blueprint_export): Pure-Dart exporter converting `hierarchical_state_machine` (`^4.1.0`) `PortMachineBlueprint` trees to `HsmDocument`, `.hsm.yaml`, `PositionedScene`, and SVG.
 - [`apps/hsm_studio`](apps/hsm_studio): Flutter Web interactive viewer with live YAML editing, compound PSSM chain hover highlighting, click-to-collapse cards, and SVG/PNG export.
-- [`skills/hierarchical-state-machine/SKILL.md`](skills/hierarchical-state-machine/SKILL.md): Portable Agent Skill teaching AI coding agents HSM 4.0 architecture, pseudostates, PSSM execution order, and `.hsm.yaml` <-> Dart workflows. Drop it into `.gemini/skills/`, `.claude/skills/`, or `.agents/skills/`.
+- **AI Agent Skill ([`SKILL.md`](https://github.com/jtmcdole/hierarchical-state-machine.dart/blob/main/skills/hierarchical-state-machine-statecharts/SKILL.md))**: Bundled in `package:hierarchical_state_machine` (`^4.1.0`) to teach coding agents HSM 4.x statechart design, pseudostates, and PSSM execution order. Install via:
+  ```sh
+  dart run skills@ get -p hierarchical_state_machine
+  ```
+  Run `dart run tool/sync_hsm_skill.dart` after upgrading `hierarchical_state_machine` to refresh HSM Studio's embedded copy.
 
 See [`DESIGN.md`](DESIGN.md) for visual card anatomy, IR primitives, and lane-routing rules.
 

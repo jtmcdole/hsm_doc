@@ -27,7 +27,7 @@ publish_to: none
 environment:
   sdk: ^3.10.0
 dependencies:
-  hierarchical_state_machine: ^4.0.0
+  hierarchical_state_machine: ^4.1.0
 ''';
 
 final class _WebDartBlueprintImporter implements DartBlueprintImporter {
@@ -105,7 +105,7 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
     final version = await worker.version();
 
     onProgress?.call(
-      'Dart ${version.dartVersion} ready — resolving hierarchical_state_machine ^4.0.0...',
+      'Dart ${version.dartVersion} ready — resolving hierarchical_state_machine ^4.1.0...',
     );
     final ws = await worker.createWorkspace();
     await ws.writeFileFromText('pubspec.yaml', _sandboxPubspecYaml);

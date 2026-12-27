@@ -36,11 +36,11 @@ final class _RecordingExportService implements FileExportService {
 
 void main() {
   test(
-    'kHsmAgentSkillMarkdown stays byte-identical to skills/hierarchical-state-machine/SKILL.md',
+    'kHsmAgentSkillMarkdown stays byte-identical to package:hierarchical_state_machine SKILL.md',
     () {
-      final repoRoot = Directory.current.parent.parent;
+      final packageRoot = _resolveHsmPackageRoot();
       final skillFile = File(
-        '${repoRoot.path}/skills/hierarchical-state-machine/SKILL.md',
+        '${packageRoot.path}/skills/hierarchical-state-machine-statecharts/SKILL.md',
       );
       expect(
         skillFile.existsSync(),
@@ -50,7 +50,7 @@ void main() {
       expect(kHsmAgentSkillMarkdown, skillFile.readAsStringSync());
       expect(
         kHsmAgentSkillMarkdown,
-        contains('name: hierarchical-state-machine'),
+        contains('name: hierarchical-state-machine-statecharts'),
       );
     },
   );
@@ -116,6 +116,26 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('AI Agent Skill (SKILL.md)'), findsOneWidget);
+        expect(
+          find.text(StudioViewModel.agentSkillInstallCommand),
+          findsOneWidget,
+        );
+        expect(find.text(kHsmAgentSkillGithubUrl), findsOneWidget);
+
+        // Copy install CLI command button copies official skills@ command.
+        await tester.ensureVisible(
+          find.byKey(const Key('hsm_about_copy_skill_cli')),
+        );
+        await tester.tap(find.byKey(const Key('hsm_about_copy_skill_cli')));
+        await tester.pumpAndSettle();
+        expect(copied, [StudioViewModel.agentSkillInstallCommand]);
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text('Copied install command to clipboard'),
+          ),
+          findsOneWidget,
+        );
 
         // Copy SKILL.md button copies exact bundled SKILL.md and shows feedback.
         await tester.ensureVisible(
@@ -123,8 +143,8 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('hsm_about_copy_skill')));
         await tester.pumpAndSettle();
-        expect(copied, hasLength(1));
-        expect(copied.single, kHsmAgentSkillMarkdown);
+        expect(copied, hasLength(2));
+        expect(copied.last, kHsmAgentSkillMarkdown);
         expect(find.text('Copied SKILL.md to clipboard'), findsOneWidget);
 
         // Download SKILL.md button triggers markdown download.
@@ -183,13 +203,49 @@ void main() {
       await tester.tap(find.byKey(const Key('hsm_about_link_hsm_pub')));
       await tester.tap(find.byKey(const Key('hsm_about_link_hsm_github')));
       await tester.tap(find.byKey(const Key('hsm_about_link_hsm_doc_github')));
+      await tester.ensureVisible(
+        find.byKey(const Key('hsm_about_link_skill_github')),
+      );
+      await tester.tap(find.byKey(const Key('hsm_about_link_skill_github')));
       await tester.pump();
 
       expect(openedUrls, [
         'https://pub.dev/packages/hierarchical_state_machine',
         'https://github.com/jtmcdole/hierarchical-state-machine.dart',
         'https://github.com/jtmcdole/hsm-doc',
+        kHsmAgentSkillGithubUrl,
       ]);
     });
   });
+}
+
+Directory _resolveHsmPackageRoot() {
+  var dir = Directory.current.absolute;
+  while (true) {
+    final configFile = File('${dir.path}/.dart_tool/package_config.json');
+    if (configFile.existsSync()) {
+      final decoded = jsonDecode(configFile.readAsStringSync());
+      if (decoded is Map<String, Object?>) {
+        final packages = decoded['packages'];
+        if (packages is List<Object?>) {
+          for (final entry in packages) {
+            if (entry is Map<String, Object?> &&
+                entry['name'] == 'hierarchical_state_machine') {
+              final rootUri = entry['rootUri'];
+              if (rootUri is String && rootUri.isNotEmpty) {
+                return Directory.fromUri(configFile.uri.resolve(rootUri));
+              }
+            }
+          }
+        }
+      }
+      break;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  throw StateError(
+    'Could not locate hierarchical_state_machine in .dart_tool/package_config.json',
+  );
 }

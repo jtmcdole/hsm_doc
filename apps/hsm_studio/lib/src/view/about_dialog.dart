@@ -19,6 +19,11 @@ import 'package:material_ui/material_ui.dart';
 import '../data/external_link.dart';
 import '../viewmodel/studio_view_model.dart';
 
+/// Canonical GitHub URL for the `hierarchical_state_machine` Agent Skill.
+const String kHsmAgentSkillGithubUrl =
+    'https://github.com/jtmcdole/hierarchical-state-machine.dart/blob/main/'
+    'skills/hierarchical-state-machine-statecharts/SKILL.md';
+
 /// Descriptor for an external documentation or package link in
 /// [AboutStudioDialog].
 final class _AboutLink {
@@ -97,10 +102,26 @@ final class AboutStudioDialog extends StatefulWidget {
 
 final class _AboutStudioDialogState extends State<AboutStudioDialog> {
   bool _skillCopied = false;
+  bool _cliCopied = false;
 
   void _openLink(String url) {
     final opener = widget.onOpenUrl ?? openExternalUrl;
     opener(url);
+  }
+
+  Future<void> _copyCliCommand() async {
+    await widget.viewModel.copyAgentSkillInstallCommand();
+    if (!mounted) return;
+    setState(() => _cliCopied = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text('Copied install command to clipboard'),
+        duration: Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _copySkill() async {
@@ -276,15 +297,77 @@ final class _AboutStudioDialogState extends State<AboutStudioDialog> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Drop SKILL.md into .gemini/skills/, '
-                            '.claude/skills/, or .agents/skills/ to teach '
-                            'coding agents HSM 4.0 architecture, pseudostates, '
-                            'PSSM execution order, and .hsm.yaml workflows.',
+                            'Install the official Agent Skill bundled with '
+                            'hierarchical_state_machine ^4.1.0 via CLI, or '
+                            'copy/download SKILL.md directly for '
+                            '.gemini/skills/, .claude/skills/, or '
+                            '.agents/skills/.',
                             style: TextStyle(
                               fontSize: 12,
                               height: 1.45,
                               color: Color(0xFFB4BDCB),
                             ),
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F1114),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFF28313B),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Expanded(
+                                  child: SelectableText(
+                                    StudioViewModel.agentSkillInstallCommand,
+                                    key: Key('hsm_about_skill_cli_command'),
+                                    style: TextStyle(
+                                      fontFamily: 'HsmMono',
+                                      fontSize: 11.2,
+                                      color: Color(0xFF56D4C0),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: 'Copy install command',
+                                  child: InkWell(
+                                    key: const Key('hsm_about_copy_skill_cli'),
+                                    onTap: () => unawaited(_copyCliCommand()),
+                                    borderRadius: BorderRadius.circular(5),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF1E242B),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Icon(
+                                        _cliCopied
+                                            ? Icons.check
+                                            : Icons.copy_outlined,
+                                        size: 14,
+                                        color: _cliCopied
+                                            ? const Color(0xFF73C991)
+                                            : const Color(0xFFD0D7E3),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _AboutLinkTile(
+                            link: const _AboutLink(
+                              keySuffix: 'skill_github',
+                              icon: Icons.description_outlined,
+                              title: 'Canonical SKILL.md (GitHub)',
+                              url: kHsmAgentSkillGithubUrl,
+                            ),
+                            onTap: () => _openLink(kHsmAgentSkillGithubUrl),
                           ),
                           const SizedBox(height: 10),
                           Wrap(

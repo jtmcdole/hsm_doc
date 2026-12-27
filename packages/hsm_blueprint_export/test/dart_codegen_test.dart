@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';
@@ -528,16 +529,39 @@ $checks
 }
 
 String _findHsmPackageRoot() {
-  final pubCache =
-      Platform.environment['PUB_CACHE'] ??
-      '${Platform.environment['HOME']}/.pub-cache';
-  final candidate = Directory(
-    '$pubCache/hosted/pub.dev/hierarchical_state_machine-4.0.0',
-  );
-  if (candidate.existsSync()) return candidate.path;
+  var dir = Directory.current.absolute;
+  while (true) {
+    final configFile = File('${dir.path}/.dart_tool/package_config.json');
+    if (configFile.existsSync()) {
+      final decoded = jsonDecode(configFile.readAsStringSync());
+      if (decoded is Map<String, Object?>) {
+        final packages = decoded['packages'];
+        if (packages is List<Object?>) {
+          for (final entry in packages) {
+            if (entry is Map<String, Object?> &&
+                entry['name'] == 'hierarchical_state_machine') {
+              final rootUri = entry['rootUri'] as String?;
+              if (rootUri != null) {
+                final resolved = Directory.fromUri(
+                  configFile.uri.resolve(rootUri),
+                );
+                if (resolved.existsSync()) return resolved.path;
+              }
+            }
+          }
+        }
+      }
+      break;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
   final localSibling = Directory(
     '${Directory.current.parent.parent.parent.path}/hierarchical-state-machine.dart',
   );
   if (localSibling.existsSync()) return localSibling.path;
-  throw StateError('Could not locate hierarchical_state_machine 4.0.0');
+  throw StateError(
+    'Could not locate hierarchical_state_machine in .dart_tool/package_config.json',
+  );
 }

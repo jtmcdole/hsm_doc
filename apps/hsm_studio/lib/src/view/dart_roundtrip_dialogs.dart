@@ -526,7 +526,7 @@ final class _ExportDartDialogState extends State<ExportDartDialog> {
               icon: Icons.data_object,
               title: 'Export Dart Blueprint',
               subtitle:
-                  '${widget.filename} · hierarchical_state_machine ^4.0.0 '
+                  '${widget.filename} · hierarchical_state_machine ^4.1.0 '
                   'skeleton',
               onClose: () => Navigator.of(context).pop(),
             ),

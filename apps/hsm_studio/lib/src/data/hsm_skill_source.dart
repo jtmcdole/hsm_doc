@@ -12,221 +12,449 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/// Bundled copy of `skills/hierarchical-state-machine/SKILL.md` embedded as a
+// GENERATED FILE — DO NOT EDIT BY HAND.
+// Regenerate after upgrading `hierarchical_state_machine`:
+//   dart run tool/sync_hsm_skill.dart
+
+/// Bundled copy of
+/// `package:hierarchical_state_machine`'s
+/// `skills/hierarchical-state-machine-statecharts/SKILL.md` embedded as a
 /// compile-time constant so Flutter Web (`--wasm` and JS) can copy and
 /// download it without cross-directory asset path issues.
 ///
-/// Verified byte-identical to `skills/hierarchical-state-machine/SKILL.md` by
-/// unit tests.
+/// Verified byte-identical to the resolved `hierarchical_state_machine`
+/// package's `SKILL.md` by `apps/hsm_studio/test/about_dialog_test.dart`.
 const String kHsmAgentSkillMarkdown = r'''
 ---
-name: hierarchical-state-machine
+name: hierarchical-state-machine-statecharts
 description: >-
-  Models, implements, and validates hierarchical state machines in Dart using
-  package:hierarchical_state_machine v4.0, .hsm.yaml blueprints, and
-  package:hsm_blueprint_export. Use when designing state machines, replacing
-  boolean-flag or enum-switch state logic, configuring composite or parallel
-  states, choosing pseudostates (choice, junction, fork, join, history,
-  entryPoint, exitPoint, finish, terminate), debugging PSSM transition order,
-  or exporting and importing blueprints with HSM Studio.
+  Models, builds, and tests UML 2.5.1 and PSSM v1.0 hierarchical state machines
+  in Dart using package:hierarchical_state_machine v4.0. Use when designing
+  statecharts, replacing boolean flags or flat enum switches, writing
+  MachineBlueprint or PortMachineBlueprint trees with Dart dot-shorthands,
+  configuring composite or parallel states, choosing pseudostates (choice,
+  junction, fork, join, history, entryPoint, exitPoint, finish, terminate),
+  handling defer queues, relative after timers, cancelable doActivity tasks, or
+  debugging PSSM transition order.
 ---
 
 # Hierarchical State Machine (Dart v4.0)
 
 Use `package:hierarchical_state_machine` (`^4.0.0`, Dart 3.10+ dot-shorthands)
 to model complex lifecycles as immutable `MachineBlueprint` (or
-`PortMachineBlueprint`) trees compiled into fast, PSSM-compliant `Machine`
-instances.
+`PortMachineBlueprint`) trees compiled into PSSM-compliant `Machine` instances.
+Everything below is exported from one canonical import (`lib/src/` is private
+and not imported directly):
 
-## Thinking in HSMs
-
-Replace tangled boolean flags (`isLoading && !isPaused && hasToken`) and flat
-`enum` switches with state hierarchy and orthogonal regions:
-
-- Group states that share lifecycle cleanup or failure handling under a parent
-  `.composite(...)` state. Lift shared transitions (`disconnect`, `abort`,
-  `authFailed`) onto the parent once instead of repeating them on every leaf.
-- Split independent concerns (such as connectivity vs. UI focus, or Caps Lock
-  vs. Num Lock) into `.parallel(...)` orthogonal regions instead of multiplying
-  states (`connectedFocused`, `connectedBlurred`, `offlineFocused`, ...).
-- Keep `guard:` pure and side-effect-free. Guards run during Phase 1 lookahead
-  before any state exits, and may run across orthogonal regions to resolve
-  conflicts. Never mutate domain state or trigger I/O inside a guard.
-
-Choose the right transition kind and lifecycle hook:
-
-| Mechanism | Semantics & when to use |
-| --- | --- |
-| Internal transition (`target`, `entry`, `exit` all `null`) | Runs `action:` in place without exiting or re-entering the state; keeps active `doActivity` and `after:` timers running. |
-| Local transition (`kind: .local`, v4.0 default) | For ancestor-to-descendant or descendant-to-ancestor edges, keeps the enclosing ancestor active without firing its `exit`/`entry` or cancelling its timers. |
-| External transition (`kind: .external`) | Exits and re-enters the source/LCA container. Use explicitly on self-transitions or ancestor edges only when full container reset and timer restart are intended. |
-| `entry:` / `exit:` (`StateFunction`: `void Function()`) | Maintain state invariants (allocate/release resources, notify listeners) regardless of which edge entered or left the state. |
-| Transition `action:` (`void Function(E?, Object?)`) | Run edge-specific side effects between exiting the source hierarchy and entering the target hierarchy. |
-| `doActivity:` (`Future<void> Function(CancellationToken)`) | Bind cancelable async work to state lifetime. Poll `token.isCancelled`, race `token.cancelled`, or register cleanup with `token.whenCancelled(...)`. |
-| `after:` (`PortAfterBlueprint.to(duration:, ...)`) | Declarative relative timers started after `entry:` and cancelled synchronously before `exit:`. Multiple entries with the same `duration` share one timer and evaluate guards in declaration order. |
-
-## v4.0 Pseudostates & Features Reference
-
-Every state factory lives on `PortBasicBlueprint` (`BasicBlueprint` alias for
-standard `<S, E>` machines) and uses Dart dot-shorthands inside `root:` and
-`children:`.
-
-| Feature | v4.0 Factory / Property | Semantics & when to use | Common pitfalls |
-| --- | --- | --- | --- |
-| Composite | `.composite(id:, initial:, children:, on:, after:, completion:, defer:, entry:, doActivity:, exit:)` | Standard state or parent container with at most one active child. Leaf states omit `children:` and `initial:`. | Setting `initialAction:` without `initial:`, or pointing `initial:` outside the composite's descendants (`InvalidInitialStateError`). |
-| Parallel | `.parallel(id:, children:, on:, completion:, after:, defer:, entry:, doActivity:, exit:)` | All direct children run simultaneously as orthogonal regions. Completes when every region completes. | Putting `defer:` on a direct region container instead of substates or the parallel state itself (`InvalidRegionError`), or placing a non-composite/non-parallel direct child inside `children:`. |
-| Choice | `.choice(id:, defaultTransition:, transitions:)` | Dynamic post-exit branching: exits the source first, then evaluates `transitions:` guards in order, falling back to the mandatory `defaultTransition:`. | Omitting `defaultTransition:` (required by constructor), or routing a `Choice` into a guarded `Junction` without a fallback (throws `StateError` after source already exited). |
-| Junction | `.junction(id:, transitions:, defaultTransition:)` | Static pre-exit lookahead: evaluates outgoing guards before any state exits. If no branch passes (and no `defaultTransition:` exists), the whole incoming transition stays disabled. | Expecting a source state's `exit:` side effects to be visible to a `Junction` guard (use `.choice` for post-exit dynamic evaluation). |
-| History | `history: .shallow` or `.deep` on `.to(...)`; `shallowHistoryDefault:` / `deepHistoryDefault:` (`PortHistoryDefaultBlueprint.to`) | Restores the last active direct child (`.shallow`) or recursive active leaf (`.deep`) of a composite state. Defaults run when no history is recorded or after a `.finish` child cleared history. | Expecting history to survive `.finish` completion or `Machine.stop()`. |
-| Fork | `.fork(id:, transitions:)` (`PortForkTransitionBlueprint.to`) | Splits one incoming transition into 2+ simultaneous targets in distinct orthogonal regions of a `.parallel` state. | Targeting fewer than 2 states, targeting two states in the same region, placing the fork inside its target parallel state, or having an LCA other than `.parallel` (`ForkValidationError`). |
-| Join | `.join(id:, transitions:, defaultTransition:)` (`PortCompletionBlueprint.to`, `PortDefaultCompletionBlueprint.to`) | Synchronization barrier that merges unguarded `completion:` transitions from distinct orthogonal regions and fires its outgoing completion transition on final arrival. | Targeting a `Join` from an event `on:` handler, `after:`, `initial:`, or `fork:` instead of a `completion:` transition (`JoinValidationError`). |
-| Final | `.finish(id:)` | UML `FinalState` (named `finish` because `final` is a Dart keyword). Marks the parent composite or orthogonal region complete and enqueues its `completion:` handlers. | Confusing `.finish` with `.terminate`: `.finish` completes only its enclosing region (or halts the root cleanly when unhandled). |
-| Terminate | `.terminate(id:)` | Immediately halts the entire `Machine` permanently without running `exit:` callbacks, cancels timers/activities, and invokes `onTerminated`. | Attempting to call `machine.start()` again after termination (machines are one-shot; compile a fresh `Machine`). |
-| EntryPoint / ExitPoint | `PortMachineBlueprint<S, E, Ent, Ext>`, `entryPoints:`, `exitPoints:`, `.to(entry:, exit:, owner:)` | Encapsulates submachine border ports with compile-time port enum checking. Supports `PortBorderTransitionBlueprint.to`, `.any([...])`, and `.defaultEntry()`. Parallel `exitPoints:` synchronize across multiple arriving regions as a barrier. | Declaring border points on a leaf state (`BorderPointValidationError`), or passing `kind: .external` on an `EntryPoint` branch (entry ports always penetrate locally; exit ports default to `.external`). |
-| Defer | `defer: { .ev1, .ev2 }` | Holds matching unhandled events in FIFO order while the state is active and replays them ahead of queued events once the state exits. | Putting `defer:` on a direct child region of a `.parallel` state, or expecting deferral to override an enabled `on:` handler on the same state (`on:` runs before `defer:`). |
-| Completion | `completion: [.to(target:, guard:, action:)]` | Fires automatically with priority over queued external events once a leaf finishes `entry:` + `doActivity:`, or once a composite/parallel finishes its `.finish` child(ren) and `doActivity:`. | Writing `guard: (e, d) => ...` instead of zero-arg `guard: () => ...` (`completion:` and `after:` guards and actions take zero parameters). |
-| Guarded chains | `.any([.to(guard: ..., target: ...), .to(target: ...)])` | Evaluates multiple branches for one event in declaration order; the first branch whose guard returns `true` (or has no guard) fires. | Placing an unguarded `.to(...)` before guarded branches (making later branches unreachable). |
-
-## PSSM Execution Order & Run-to-Completion
-
-`Machine` processes one Run-to-Completion (RTC) step at a time over an internal
-FIFO queue (`await machine.handle(event, data)`). Re-entrant `handle()` calls
-made inside callbacks append to the queue and run after the current step
-settles.
-
-Each event step executes in strict order:
-
-1. Dispatch from the deepest active leaf outward toward the root. On a
-   `ParallelState`, Phase 1 scans every active region in declaration order to
-   collect deferrals and resolve transition conflicts before Phase 2 mutates
-   state.
-2. Evaluate transition `guard:` and static lookahead (`Junction`, `EntryPoint`,
-   `ExitPoint`) before exiting any state. If no handler matches, check `defer:`
-   before bubbling to the parent.
-3. Cancel active `after:` timers and synchronously cancel `doActivity` via
-   `CancellationToken` on each exiting state.
-4. Execute `exit:` callbacks bottom-up from the active leaf to the precomputed
-   Lowest Common Ancestor (LCA). Exclude the LCA for `local` transitions;
-   include the source/LCA for `external` transitions.
-5. Execute the transition `action:` callback and any chained static border or
-   junction segment actions.
-6. Execute `entry:` callbacks top-down from the LCA to the target state,
-   starting `doActivity:` and `after:` timers on each entered state. Then enter
-   `initial:` (running `initialAction:`), restore `.shallow`/`.deep` history, or
-   evaluate post-exit `.choice` guards.
-7. Drain all pending `completion:` events to fixpoint ahead of external events.
-8. Release deferred events from exited states in original arrival FIFO order at
-   the front of the event queue. Once both queues empty, notify `settled` and
-   `onSettled`.
-
-## Performance & Engineering Discipline
-
-Separate static topology from live instances:
-
-- Construct `MachineBlueprint` (or `PortMachineBlueprint`) once and cache it.
-  Use a `static final` or top-level constant when callbacks do not capture
-  instance state, or build once per controller at startup. Never rebuild or
-  recompile blueprints inside event handlers or Flutter `build()` methods.
-- `compile()` validates the entire graph once and precomputes the enum-indexed
-  `Map<S, BaseState<S, E>>`, ancestor paths, transition domains, and LCAs.
-  Runtime event dispatch then runs in O(1) lookup time with minimal
-  allocations.
-- `Machine` instances have a one-shot lifecycle (`unstarted` to `running` to
-  `stopped`). Always call `machine.stop()` during controller `dispose()` to
-  cancel timers and `doActivity` tokens. Compile a fresh `Machine` from the
-  cached blueprint when restarting.
-- Use `copyWith`, `findState`, and `replaceState` on immutable blueprints to
-  derive environment variants (such as staging vs. production) without
-  duplicating topology.
-
-Always add a compile-validation unit test for every blueprint:
-
-```dart
-test('blueprint compiles with zero validation errors', () {
-  final (machine, errors) = buildOrderBlueprint().compile();
-  expect(errors, isEmpty);
-  expect(machine, isNotNull);
-});
+```text
+import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';
 ```
 
-## Blueprint-First Workflow (`.hsm.yaml`, Codegen & HSM Studio)
+## Guidelines
 
-Use `.hsm.yaml`, `package:hsm_blueprint_export`, and HSM Studio
-(`https://jtmcdole.github.io/hsm_studio/`) to design and review machines
-visually before wiring business logic:
+Replace tangled boolean flags (`isLoading && !isPaused && hasToken`) and flat
+`enum` switches with state hierarchy, declarative timers, and orthogonal
+regions:
 
-1. Author or paste a machine in HSM Studio (interactive Blender-style LR/TB
-   viewer with live HSM 4.0 validation and client-side Wasm Dart import).
-2. Generate a compilable Dart 3.8 skeleton with `HsmDocument.toDartCode()` (or
-   **Export Dart** in HSM Studio). This emits state/event/port enums, a public
-   `<Machine>Hooks` interface, a `Default<Machine>Hooks` stub, and a
-   `build<Machine>Blueprint({<Machine>Hooks? hooks})` factory.
-3. Implement `<Machine>Hooks` in your application layer while keeping the
-   topology factory clean and testable.
-4. Export any live Dart `MachineBlueprint` back to `.hsm.yaml` or SVG with
-   `blueprint.toHsmYaml()` from `package:hsm_blueprint_export` to keep diagrams
-   and architecture docs synced with code.
+- Group states that share cleanup, timeouts, or failure handling under a parent
+  `.composite(...)` state. Lift shared handlers (`disconnect`, `abort`,
+  `authFailed`) onto the parent once instead of repeating them on every child.
+- Split independent concurrent concerns (such as audio vs. video, or Caps Lock
+  vs. Num Lock) into `.parallel(...)` orthogonal regions instead of multiplying
+  cross-product states (`connectedFocused`, `connectedBlurred`, ...).
+- Use declarative `after:` timers (`[.to(duration:, ...)]`) instead of manual
+  `dart:async` `Timer` fields. The runtime starts `after:` timers after
+  `entry:` and cancels them synchronously before `exit:`.
+- Use `defer: {...}` to queue events arriving during transient states (such as
+  handshakes) instead of buffering them manually. Deferred events replay in
+  FIFO order ahead of queued events when the deferring state exits.
+- Keep `guard:` callbacks pure and side-effect-free. Guards run during Phase 1
+  static lookahead and orthogonal conflict resolution before any state exits.
+  Never mutate domain state, increment counters, or trigger I/O inside a guard.
+- Bind long-running async work to state lifetime with `doActivity:`
+  (`Future<void> Function(CancellationToken token)`). Check `token.isCancelled`,
+  race `token.cancelled`, or register `token.whenCancelled(...)`.
+- Encapsulate reusable composite or parallel submachines behind typed
+  `entryPoints:` and `exitPoints:` on `PortMachineBlueprint<S, E, Ent, Ext>`.
+  Pass `Never` for an unused port enum type instead of coupling outer edges to
+  internal child IDs.
+- Check every blueprint in unit tests by calling `blueprint.compile()` and
+  asserting `errors.isEmpty` and `machine != null`.
+
+## Blueprint API and callback arity cheat-sheet
+
+`MachineBlueprint<S, E>` and `BasicBlueprint<S, E>` are typedef aliases for
+`PortMachineBlueprint<S, E, Enum, Enum>` and
+`PortBasicBlueprint<S, E, Enum, Enum>`. Use `PortMachineBlueprint<S, E, Ent, Ext>`
+when you want dot-shorthand port names (`.warm`, `.abort`) and compile-time
+port checks.
+
+```text
+// Core enums & primary non-port typedefs (no TransitionKind.internal; omit target/entry/exit on .to())
+enum TransitionKind { external, local }   // default: .local
+enum HistoryType { none, shallow, deep }  // default: .none
+typedef MachineBlueprint<S, E>    = PortMachineBlueprint<S, E, Enum, Enum>;
+typedef BasicBlueprint<S, E>      = PortBasicBlueprint<S, E, Enum, Enum>;
+typedef TransitionBlueprint<S, E> = PortTransitionBlueprint<S, E, Enum, Enum>;
+
+// Root blueprints (`compile` returns `(Machine<S, E>?, List<ValidationError>)`)
+const MachineBlueprint<S, E>({String? name, required BasicBlueprint<S, E> root})
+const PortMachineBlueprint<S, E, Ent extends Enum, Ext extends Enum>({String? name, required PortBasicBlueprint<S, E, Ent, Ext> root})
+(Machine<S, E>?, List<ValidationError>) compile({void Function()? onTerminated, MachineObserver<S, E>? observer})
+
+// State factories (dot-shorthands inside `root:` and `children:`)
+.composite({
+  required S id, S? initial, void Function()? initialAction,
+  List<PortBasicBlueprint<S, E, Ent, Ext>> children = const [],
+  Map<E, PortTransitionBlueprint<S, E, Ent, Ext>>? on, Set<E> defer = const {},
+  List<PortCompletionBlueprint<S, Ent, Ext>>? completion, List<PortAfterBlueprint<S, Ent, Ext>>? after,
+  void Function()? entry, Future<void> Function(CancellationToken)? doActivity, void Function()? exit,
+  PortHistoryDefaultBlueprint<S, Ent>? shallowHistoryDefault, PortHistoryDefaultBlueprint<S, Ent>? deepHistoryDefault,
+  Map<Ent, PortBorderTransitionBlueprint<S, E, Ent, Ext>> entryPoints = const {},
+  Map<Ext, PortBorderTransitionBlueprint<S, E, Ent, Ext>> exitPoints = const {},
+})
+.parallel({
+  required S id, List<PortBasicBlueprint<S, E, Ent, Ext>> children = const [],
+  Map<E, PortTransitionBlueprint<S, E, Ent, Ext>>? on, Set<E> defer = const {},
+  List<PortCompletionBlueprint<S, Ent, Ext>>? completion, List<PortAfterBlueprint<S, Ent, Ext>>? after,
+  void Function()? entry, Future<void> Function(CancellationToken)? doActivity, void Function()? exit,
+  Map<Ent, PortBorderTransitionBlueprint<S, E, Ent, Ext>> entryPoints = const {},
+  Map<Ext, PortBorderTransitionBlueprint<S, E, Ent, Ext>> exitPoints = const {},
+})
+.choice({required S id, required PortDefaultTransitionBlueprint<S, E, Ent, Ext> defaultTransition, List<PortTransitionBlueprint<S, E, Ent, Ext>> transitions = const []})
+.junction({required S id, List<PortTransitionBlueprint<S, E, Ent, Ext>> transitions = const [], PortDefaultTransitionBlueprint<S, E, Ent, Ext>? defaultTransition})
+.fork({required S id, required List<PortForkTransitionBlueprint<S, E, Ent>> transitions})
+.join({required S id, List<PortCompletionBlueprint<S, Ent, Ext>> transitions = const [], PortDefaultCompletionBlueprint<S, Ent, Ext>? defaultTransition})
+.finish({required S id})  |  .terminate({required S id})
+
+// Transition factories (dot-shorthands inside each slot)
+// `on:`, `.choice`/`.junction` `transitions:`
+.to({S? target, Ent? entry, Ext? exit, S? owner, bool Function(E?, Object?)? guard, void Function(E?, Object?)? action, TransitionKind kind = .local, HistoryType history = .none})
+.any(List<PortTransitionBlueprint<S, E, Ent, Ext>> targets)
+// `.choice`/`.junction` `defaultTransition:` (no guard)
+.to({S? target, Ent? entry, Ext? exit, S? owner, void Function(E?, Object?)? action, TransitionKind kind = .local, HistoryType history = .none})
+// `after:`
+.to({required Duration duration, S? target, Ent? entry, Ext? exit, S? owner, bool Function()? guard, void Function()? action, TransitionKind kind = .local, HistoryType history = .none})
+// `completion:` & `.join` `transitions:` (`.join` `defaultTransition:` omits `guard`)
+.to({S? target, Ent? entry, Ext? exit, S? owner, bool Function()? guard, void Function()? action, TransitionKind kind = .local, HistoryType history = .none})
+// `entryPoints:` & `exitPoints:` (`kind:` defaults to null: local on entry, external on exit)
+.to({S? target, Ent? entry, Ext? exit, S? owner, bool Function(E?, Object?)? guard, void Function(E?, Object?)? action, TransitionKind? kind, HistoryType history = .none})
+.any(List<PortBorderTransitionBlueprint<S, E, Ent, Ext>> branches)  |  .defaultEntry()
+// `.fork` `transitions:` & history defaults
+.to({required S target, Ent? entry, void Function(E?, Object?)? action, HistoryType history = .none}) // fork
+.to({required S target, Ent? entry, void Function()? action}) // shallowHistoryDefault / deepHistoryDefault
+```
+
+### Callback arity rule
+
+Match every callback parameter list to its slot:
+
+- **2-arg `(E? event, Object? data)`**: `on:` guards and actions, `.choice` and
+  `.junction` guards and actions, `entryPoints:` and `exitPoints:` guards and
+  actions, and `.fork` actions.
+- **0-arg `()`**: `entry:`, `exit:`, `initialAction:`, `after:` guards and
+  actions, `completion:` guards and actions, `.join` guards and actions, and
+  `shallowHistoryDefault` / `deepHistoryDefault` actions.
+- **1-arg `Future<void> Function(CancellationToken token)`**: `doActivity:`
+  (note the parameter name is `doActivity:`, not `do:`).
+
+### Transition kinds and pseudostate pitfalls
+
+| Mechanism or feature | Semantics and when to use | Common pitfalls |
+| --- | --- | --- |
+| Internal (`target`, `entry`, `exit` all `null`) | Runs `action:` in place; preserves active `doActivity:`, `after:` timers, and `entry:` counts. No `TransitionKind.internal` exists; omit `target:`, `entry:`, and `exit:`. | Passing `target: .sameState` instead of omitting `target:` (self-transitions `S -> S` normalize to `.external` and reset the state). |
+| Local (`kind: .local`, default) | Applies only on proper ancestor-descendant edges (`source != target`); keeps the enclosing ancestor active without firing its `exit:`/`entry:`. | Expecting `.local` on `S -> S` self-transitions or sibling edges (both normalize to `.external`). |
+| External (`kind: .external`) | Exits and re-enters source or LCA container (`S -> S` self-transitions already normalize to `.external`). Pass explicitly on proper ancestor-descendant edges to reset timers and `doActivity:`. | Omitting `kind: .external` on a proper ancestor-descendant edge when resetting a composite container. |
+| `.parallel` | Direct children run concurrently as regions; completes when every region completes. | Putting `defer:` on a direct region child instead of substates or the parallel state (`InvalidRegionError`). |
+| `.choice` vs. `.junction` | `.choice` exits source first, then evaluates guards (`defaultTransition:` required). `.junction` evaluates guards statically before exit. | Expecting `exit:` side effects inside a `.junction` guard, or omitting `defaultTransition:` on `.choice`. |
+| `history: .shallow` / `.deep` | Restores last direct child (`.shallow`) or recursive active leaves (`.deep`). | Using `.shallow` targeting `.parallel` (use `.deep`), or expecting history to survive `.finish` or `stop()`. |
+| `.fork` / `.join` | `.fork` splits to 2+ distinct regions. `.join` merges unguarded `completion:` edges from distinct regions. | Targeting `.join` from `on:`/`after:`/`initial:` instead of `completion:` (`JoinValidationError`). |
+| `.finish` vs. `.terminate` | `.finish` completes only its enclosing region and fires `completion:`. `.terminate` halts the machine permanently without `exit:`. | Calling `machine.start()` after termination (machines are one-shot; compile a fresh `Machine`). |
+| `entryPoints:` / `exitPoints:` | Encapsulated border ports with static guard lookahead. Parallel `exitPoints:` synchronize across multiple arriving regions. | Declaring ports on a leaf state, wiring >1 incoming edge to a non-orthogonal composite `ExitPoint` (`BorderPointValidationError`), or setting `kind: .external` on an `EntryPoint`. |
+
+## `Machine<S, E>` runtime, inspection, and testing API
+
+Use these exact members when driving or asserting against a compiled machine
+(there is no `isIn()`, `.active`, `isStarted`, or `isTerminated` on `Machine`):
+
+```text
+// Machine<S, E>
+bool start()                                     // Synchronous; returns false if already started/stopped.
+Future<bool> handle(E event, [Object? data])     // Queues event; resolves true if handled or deferred.
+bool stop()                                      // Synchronous permanent teardown; runs exit bottom-up.
+HsmState<S, E>? getState(S id)                   // Query state handle; check `machine.getState(.x)!.isActive`.
+bool get isRunning                               // True between start() and stop()/termination.
+bool get isHandlingEvent                         // True while an RTC step is executing.
+Future<void> get settled                         // Completes when event and completion queues are empty.
+Stream<Machine<S, E>> get onSettled              // Broadcast stream emitting each time queues empty.
+String get stateString                           // Readable active-state path summary for logs/debugging.
+HsmState<S, E> get root
+Serializer<S, E> get serializer
+
+// HsmState<S, E>
+S get id;  bool get isActive;  HsmState<S, E>? get parent;  List<HsmState<S, E>> get path;
+StateType get type;  String? get debugLabel;  Enum? get port;
+
+// MachineObserver<S, E> (pass to compile(observer: ...); all methods have empty defaults)
+// Lifecycle:   onMachineStarting, onMachineStarted, onMachineStopped, onMachineTerminated
+// Events:      onEventQueued, onEventHandling, onEventHandled, onEventUnhandled,
+//              onEventDeferred, onEventError, onAsyncError
+// States:      onStateEnter, onStateExit
+// Transitions: onTransition(source, target, event, data, kind),
+//              onInternalTransition(state, event, data),
+//              onTransitionConflict(parallelState, suppressedSource, event, data)
+```
+
+Drive relative `after:` timers deterministically in tests with `package:fake_async`
+(`fakeAsync((async) { ... async.elapse(...); })`).
+
+## `CancellationToken` and `doActivity:` lifecycle contract
+
+```text
+final class CancellationToken {
+  bool get isCancelled;                            // Poll before and after each await checkpoint.
+  Future<void> get cancelled;                      // Completes on cancellation (already completed if cancelled).
+  void whenCancelled(void Function() callback);    // Runs synchronously on cancel (immediately if already cancelled).
+}
+```
+
+Two runtime guarantees hold for every `doActivity:`:
+
+1. `whenCancelled` callbacks run **synchronously** during state exit right
+   **before** `exit:` runs (and during `machine.stop()` / `.terminate`). They
+   **never** fire when `doActivity:` completes normally.
+2. Once `token.isCancelled` becomes `true`, any subsequent return or error from
+   that `doActivity:` is ignored and **never** triggers `completion:` on the
+   exited state.
+
+## PSSM execution order and lifecycle discipline
+
+1. Dispatch from deepest active leaf outward. On `.parallel`, Phase 1 scans all
+   active regions in declaration order for deferrals and conflicts (notifying
+   `onTransitionConflict` on suppression) before Phase 2 mutates state.
+2. Evaluate `guard:` and static lookahead (`Junction`, `EntryPoint`,
+   `ExitPoint`) before exiting any state. Check `defer:` before bubbling up.
+3. Cancel `after:` timers and synchronously cancel `doActivity:` via
+   `CancellationToken` on each exiting state.
+4. Run `exit:` bottom-up to the precomputed LCA, then run transition `action:`.
+   Next run `entry:` top-down (starting `doActivity:` and `after:` timers),
+   then enter `initial:`, restore history, or run `.choice` guards.
+5. Drain `completion:` transitions to fixpoint, then release deferred events in
+   FIFO order ahead of queued events.
+6. Construct and cache blueprints once; compile fresh one-shot `Machine`
+   instances as needed and always call `machine.stop()` on dispose.
+
+## Examples
+
+### Hierarchy, `defer:`, `after:`, `.choice`, `doActivity:`, transition kinds, and runtime checks
 
 ```dart
 import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';
 
-enum SyncState { root, idle, active, authenticating, uploading, failed }
-enum SyncEvent { enqueue, authenticated, authFailed, done, retry }
+/// States for the offline sync workflow.
+enum SyncState { root, disconnected, connected, auth, checkToken, ready, upload }
 
-abstract interface class SyncHooks {
-  bool get hasCachedToken;
-  void onEnterUploading();
-  void recordError(SyncEvent? event, Object? data);
-}
+/// Events for the offline sync workflow.
+enum SyncEvent { connect, authOk, upload, heartbeat, reset, disconnect }
 
-MachineBlueprint<SyncState, SyncEvent> buildSyncBlueprint(SyncHooks hooks) =>
-    MachineBlueprint<SyncState, SyncEvent>(
-      name: 'OfflineSync',
-      root: .composite(
-        id: .root,
-        initial: .idle,
+/// Builds a sync statechart with parental recovery, FIFO deferral, timers,
+/// `.choice`, internal vs. external transitions, and cancelable `doActivity:`.
+MachineBlueprint<SyncState, SyncEvent> buildSyncBlueprint({
+  required bool Function() isTokenValid,
+  required Future<void> Function(CancellationToken token) runUpload,
+  required void Function() onHeartbeat,
+}) => MachineBlueprint<SyncState, SyncEvent>(
+  name: 'OfflineSync',
+  root: .composite(
+    id: .root,
+    initial: .disconnected,
+    children: [
+      .composite(id: .disconnected, on: {.connect: .to(target: .connected)}),
+      .composite(
+        id: .connected,
+        initial: .auth,
+        on: {
+          .disconnect: .to(target: .disconnected),
+          .heartbeat: .to(action: (_, _) => onHeartbeat()),
+          .reset: .to(target: .connected, kind: .external),
+        },
         children: [
           .composite(
-            id: .idle,
-            on: {
-              .enqueue: .any([
-                .to(
-                  target: .uploading,
-                  guard: (_, _) => hooks.hasCachedToken,
-                  kind: .external,
-                ),
-                .to(target: .authenticating, kind: .external),
-              ]),
-            },
-          ),
-          .composite(
-            id: .active,
-            initial: .authenticating,
-            on: {
-              .authFailed: .to(
-                target: .failed,
-                action: hooks.recordError,
-                kind: .external,
-              ),
-            },
-            children: [
-              .composite(
-                id: .authenticating,
-                on: {.authenticated: .to(target: .uploading)},
-              ),
-              .composite(
-                id: .uploading,
-                entry: hooks.onEnterUploading,
-                on: {.done: .to(target: .idle, kind: .external)},
-              ),
+            id: .auth,
+            defer: {.upload},
+            after: [
+              .to(duration: const Duration(seconds: 10), target: .disconnected),
             ],
+            on: {.authOk: .to(target: .checkToken)},
           ),
+          .choice(
+            id: .checkToken,
+            transitions: [
+              .to(target: .ready, guard: (_, _) => isTokenValid()),
+            ],
+            defaultTransition: .to(target: .disconnected),
+          ),
+          .composite(id: .ready, on: {.upload: .to(target: .upload)}),
           .composite(
-            id: .failed,
-            on: {.retry: .to(target: .idle, kind: .external)},
+            id: .upload,
+            doActivity: runUpload,
+            completion: [.to(target: .ready)],
           ),
         ],
       ),
-    );
+    ],
+  ),
+);
+
+Future<void> main() async {
+  var heartbeats = 0;
+  final blueprint = buildSyncBlueprint(
+    isTokenValid: () => true,
+    runUpload: (token) async {
+      token.whenCancelled(() {});
+      if (token.isCancelled) return;
+    },
+    onHeartbeat: () => heartbeats++,
+  );
+  final (machine, errors) = blueprint.compile();
+  if (errors.isNotEmpty || machine == null) {
+    throw StateError('Blueprint validation failed: $errors');
+  }
+  machine.start();
+  await machine.handle(.connect);
+  await machine.handle(.authOk);
+  await machine.handle(.heartbeat);
+  await machine.settled;
+  if (!machine.getState(.ready)!.isActive || heartbeats != 1) {
+    throw StateError('Unexpected state: ${machine.stateString}');
+  }
+  machine.stop();
+}
+```
+
+### Composite & parallel `PortMachineBlueprint` border ports and `.deep` history
+
+```dart
+import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';
+
+/// States for the workflow combining composite ports and parallel regions.
+enum JobState {
+  root, idle, auth, checkCache, login, paused, pipeline,
+  buildRegion, compile, buildDone, testRegion, unitTests, testDone,
+  deployed, failed,
+}
+
+/// Events driving the workflow.
+enum JobEvent {
+  start, expressStart, loginOk, loginFail, pause, resume, buildOk, testOk, abort,
+}
+
+/// Typed EntryPoint and ExitPoint ports.
+enum JobEntry { express, fast }
+enum JobExit { authed, denied, abort }
+
+/// Builds a workflow with composite `entryPoints`/`exitPoints` (with guards
+/// and actions), `.parallel` `.finish` completion, and `.deep` history.
+PortMachineBlueprint<JobState, JobEvent, JobEntry, JobExit>
+buildWorkflowBlueprint({
+  required bool Function() hasSession,
+  required void Function() onExpressAuth,
+  required void Function() onDenied,
+}) => PortMachineBlueprint<JobState, JobEvent, JobEntry, JobExit>(
+  name: 'Workflow',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      .composite(
+        id: .idle,
+        on: {
+          .start: .to(target: .auth),
+          .expressStart: .to(target: .auth, entry: .express),
+        },
+      ),
+      .composite(
+        id: .auth,
+        initial: .checkCache,
+        entryPoints: {
+          .express: .to(
+            target: .login,
+            guard: (_, _) => hasSession(),
+            action: (_, _) => onExpressAuth(),
+          ),
+        },
+        exitPoints: {
+          .authed: .to(target: .pipeline, entry: .fast),
+          .denied: .to(target: .failed, action: (_, _) => onDenied()),
+        },
+        children: [
+          .composite(id: .checkCache, on: {.loginOk: .to(target: .login)}),
+          .composite(
+            id: .login,
+            on: {.loginOk: .to(exit: .authed), .loginFail: .to(exit: .denied)},
+          ),
+        ],
+      ),
+      .parallel(
+        id: .pipeline,
+        entryPoints: {
+          .fast: .any([.to(target: .compile), .to(target: .unitTests)]),
+        },
+        exitPoints: {.abort: .to(target: .failed)},
+        on: {.pause: .to(target: .paused)},
+        completion: [.to(target: .deployed)],
+        children: [
+          .composite(
+            id: .buildRegion,
+            initial: .compile,
+            children: [
+              .composite(
+                id: .compile,
+                on: {.buildOk: .to(target: .buildDone), .abort: .to(exit: .abort)},
+              ),
+              .finish(id: .buildDone),
+            ],
+          ),
+          .composite(
+            id: .testRegion,
+            initial: .unitTests,
+            children: [
+              .composite(id: .unitTests, on: {.testOk: .to(target: .testDone)}),
+              .finish(id: .testDone),
+            ],
+          ),
+        ],
+      ),
+      .composite(id: .paused, on: {.resume: .to(target: .pipeline, history: .deep)}),
+      .composite(id: .deployed),
+      .composite(id: .failed),
+    ],
+  ),
+);
+
+Future<void> main() async {
+  var expressRuns = 0;
+  final bp = buildWorkflowBlueprint(
+    hasSession: () => true,
+    onExpressAuth: () => expressRuns++,
+    onDenied: () {},
+  );
+  final (machine, errors) = bp.compile();
+  if (errors.isNotEmpty || machine == null) {
+    throw StateError('Blueprint validation failed: $errors');
+  }
+  machine.start();
+  await machine.handle(.expressStart);
+  await machine.handle(.loginOk);
+  await machine.handle(.pause);
+  await machine.handle(.resume);
+  await machine.handle(.buildOk);
+  await machine.handle(.testOk);
+  await machine.settled;
+  if (!machine.getState(.deployed)!.isActive || expressRuns != 1) {
+    throw StateError('Unexpected state: ${machine.stateString}');
+  }
+  machine.stop();
+}
 ```
 ''';

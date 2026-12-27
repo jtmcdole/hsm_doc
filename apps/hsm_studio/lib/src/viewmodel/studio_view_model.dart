@@ -591,7 +591,19 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Copies the bundled HSM 4.0 AI Agent `SKILL.md` markdown to the clipboard.
+  /// Official CLI command installing the bundled `hierarchical_state_machine`
+  /// Agent Skill into local coding-agent skill directories.
+  static const String agentSkillInstallCommand =
+      'dart run skills@ get -p hierarchical_state_machine';
+
+  /// Copies [agentSkillInstallCommand] to the system clipboard.
+  Future<void> copyAgentSkillInstallCommand() async {
+    await _clipboardWriter(agentSkillInstallCommand);
+    _statusMessage = 'Copied install command to clipboard';
+    notifyListeners();
+  }
+
+  /// Copies the bundled HSM 4.1 AI Agent `SKILL.md` markdown to the clipboard.
   Future<void> copyAgentSkill() async {
     await _clipboardWriter(kHsmAgentSkillMarkdown);
     _statusMessage = 'Copied SKILL.md (${kHsmAgentSkillMarkdown.length} chars)';
