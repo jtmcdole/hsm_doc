@@ -158,6 +158,11 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
       prepared = _preprocessor.prepare(dartSource);
     } on FormatException catch (e) {
       return DartBlueprintImportResult(yaml: null, diagnostics: [e.message]);
+    } on Object catch (e) {
+      return DartBlueprintImportResult(
+        yaml: null,
+        diagnostics: ['[Preprocess] Failed to slice Dart blueprint: $e'],
+      );
     }
 
     try {
@@ -166,7 +171,7 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
       return DartBlueprintImportResult(
         yaml: null,
         diagnostics: [
-          'Failed to initialize local DartPad Wasm worker at $_assetBaseUrl.',
+          '[Initialize] Failed to initialize local DartPad Wasm worker at $_assetBaseUrl.',
           'Run `dart run tool/setup_dartpad_assets.dart` to provision '
               'apps/hsm_studio/web/dartpad/ assets.',
           '$e',
@@ -180,6 +185,8 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
     String? appliedStubs = prepared.initialStubsSource.trim().isNotEmpty
         ? prepared.initialStubsSource
         : null;
+    var activeBaseSource = prepared.baseUserLibrarySource;
+    var stage = 'Pass 1 Analysis (lib/__user_blueprint.dart)';
 
     try {
       // Pass 1: write single-library `lib/__user_blueprint.dart` (already
@@ -191,41 +198,61 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
         'lib/__user_blueprint.dart',
         prepared.userLibrarySource,
       );
-      final pass1Errors = await lsp.analyze(
+      var currentErrors = await lsp.analyze(
         userCode: prepared.userLibrarySource,
         extractCode: kHsmWorkerExtractMainSource,
       );
 
-      if (pass1Errors.isNotEmpty) {
+      // Up to two reactive stubbing passes so multi-hop missing types,
+      // constants, or user-declared enum members resolve without crashing DDC.
+      for (var pass = 2; pass <= 3 && currentErrors.isNotEmpty; pass++) {
+        stage = 'Pass $pass Stub Synthesis (lib/__user_blueprint.dart)';
+        final errorLog = currentErrors.join('\n');
+        final (mergedBase, mergedEnums) = _preprocessor
+            .mergeMissingDeclaredEnumMembers(
+              source: activeBaseSource,
+              declaredEnums: prepared.declaredEnums,
+              errorLog: errorLog,
+            );
+        if (mergedEnums) {
+          activeBaseSource = mergedBase;
+        }
         final stubs = _preprocessor.synthesizePass2Stubs(
           prepared: prepared,
-          errorLog: pass1Errors.join('\n'),
+          errorLog: errorLog,
+          previousStubs: appliedStubs,
         );
-        if (stubs == null) {
+        if (stubs == null && !mergedEnums) {
           throw BlueprintImportException(
-            diagnostics: pass1Errors,
+            diagnostics: currentErrors,
             synthesizedStubs: appliedStubs,
             dartVersion: _dartVersion,
           );
         }
 
-        // Pass 2: rebuild single-library `lib/__user_blueprint.dart` with
-        // same-library synthesized stubs and gate compilation on Pass-2 errors.
-        onProgress?.call('Synthesizing missing enum/symbol stubs (Pass 2)...');
-        appliedStubs = stubs;
-        final pass2Source = prepared.withSameLibraryStubs(stubs);
-        await ws.writeFileFromText('lib/__user_blueprint.dart', pass2Source);
-        final pass2Errors = await lsp.analyze(
-          userCode: pass2Source,
+        if (stubs != null) {
+          appliedStubs = stubs;
+        }
+        onProgress?.call(
+          'Synthesizing missing enum/type stubs (Pass $pass)...',
+        );
+        final nextSource = appliedStubs == null || appliedStubs.trim().isEmpty
+            ? activeBaseSource
+            : '${activeBaseSource.trimRight()}\n\n${appliedStubs.trim()}\n';
+        stage = 'Pass $pass Analysis (lib/__user_blueprint.dart)';
+        await ws.writeFileFromText('lib/__user_blueprint.dart', nextSource);
+        currentErrors = await lsp.analyze(
+          userCode: nextSource,
           extractCode: kHsmWorkerExtractMainSource,
         );
-        if (pass2Errors.isNotEmpty) {
-          throw BlueprintImportException(
-            diagnostics: pass2Errors,
-            synthesizedStubs: appliedStubs,
-            dartVersion: _dartVersion,
-          );
-        }
+      }
+
+      if (currentErrors.isNotEmpty) {
+        throw BlueprintImportException(
+          diagnostics: currentErrors,
+          synthesizedStubs: appliedStubs,
+          dartVersion: _dartVersion,
+        );
       }
     } on BlueprintImportException catch (e) {
       return DartBlueprintImportResult(
@@ -233,6 +260,13 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
         diagnostics: e.diagnostics,
         synthesizedStubs: e.synthesizedStubs,
         dartVersion: e.dartVersion,
+      );
+    } on Object catch (e) {
+      return DartBlueprintImportResult(
+        yaml: null,
+        diagnostics: ['[$stage] Unexpected error: $e'],
+        synthesizedStubs: appliedStubs,
+        dartVersion: _dartVersion,
       );
     }
 
@@ -303,9 +337,15 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
     } on CompilationFailedException catch (e) {
       return (yaml: null, errors: _formatCompilationError(e));
     } on DartPadException catch (e) {
-      return (yaml: null, errors: ['DartPad worker error: ${e.message}']);
+      return (
+        yaml: null,
+        errors: ['[Compile/Execute (bin/__extract.dart)] ${e.message}'],
+      );
     } on Object catch (e) {
-      return (yaml: null, errors: ['Unexpected import error: $e']);
+      return (
+        yaml: null,
+        errors: ['[Compile/Execute (bin/__extract.dart)] Unexpected error: $e'],
+      );
     } finally {
       await sub?.cancel();
       await sandbox?.close();
@@ -574,7 +614,10 @@ final class _WorkerLspClient {
     if (id is num) {
       final completer = _pending.remove(id.toInt());
       if (completer != null && !completer.isCompleted) {
-        completer.complete(raw.cast<String, Object?>());
+        completer.complete({
+          for (final entry in raw.entries)
+            if (entry.key is String) entry.key as String: entry.value,
+        });
       }
       return;
     }

@@ -203,14 +203,18 @@ lib/__user_blueprint.dart:26:26: Error: Undefined name 'kSessionTimeout'.
         expect(stubs, contains('enum SessionEntry { warm }'));
         expect(
           stubs,
-          contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
+          contains(
+            'const Duration kSessionTimeout = Duration(milliseconds: 100);',
+          ),
         );
 
         final pass2Source = prepared.withSameLibraryStubs(stubs!);
         expect(pass2Source, contains('enum SessionEntry { warm }'));
         expect(
           pass2Source,
-          contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
+          contains(
+            'const Duration kSessionTimeout = Duration(milliseconds: 100);',
+          ),
         );
       },
     );
@@ -743,6 +747,219 @@ dependencies:
           expect(yaml2, isNot(contains('kind: local')));
           expect(yaml2, isNot(contains('hooks.')));
         }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'slices real-world controller class with external imports, user enums, helper methods, Duration policy, and unknown types end-to-end',
+      () async {
+        const realWorldControllerFile = '''
+import 'dart:async';
+import 'package:some_app/models.dart';
+import 'package:some_app/base_disposable.dart';
+
+enum _ConnState { root, idle, connecting, authenticated }
+enum _ConnEvent { connect, ok, fail, disconnect }
+
+class RelaySessionController extends BaseDisposable with LoggingMixin {
+  final AuthSession session;
+  final Iterable<ClassOrEnum> extraDescriptors;
+  int _attempts = 0;
+
+  RelaySessionController(this.session, this.extraDescriptors);
+
+  late final _blueprint = MachineBlueprint<_ConnState, _ConnEvent>(
+    name: 'RelaySessionController',
+    root: .composite(
+      id: .root,
+      initial: .idle,
+      children: [
+        .composite(
+          id: .idle,
+          on: {
+            .connect: .to(
+              target: .connecting,
+              guard: (_, _) => this._canConnect(),
+              kind: .external,
+            ),
+          },
+        ),
+        .composite(
+          id: .connecting,
+          after: [
+            .to(
+              duration: _RetryPolicy.backoffDelay,
+              target: .reconnecting,
+              action: this._logTimeout,
+              kind: .external,
+            ),
+          ],
+          on: {
+            .ok: .to(target: .authenticated, kind: .external),
+            .fail: .to(target: .reconnecting, kind: .external),
+          },
+        ),
+        this._buildAuthenticatedState(this.session),
+        .composite(
+          id: .reconnecting,
+          on: {
+            .ok: .to(target: .authenticated, kind: .external),
+          },
+        ),
+      ],
+    ),
+  );
+
+  BasicBlueprint<_ConnState, _ConnEvent> _buildAuthenticatedState(
+    AuthSession auth,
+  ) {
+    final extra = [for (final _ in extraDescriptors) ...<BasicBlueprint<_ConnState, _ConnEvent>>[]];
+    return .composite(
+      id: .authenticated,
+      entry: _onAuthenticated,
+      children: extra,
+      on: {
+        .disconnect: .to(
+          target: .reconnecting,
+          guard: (_, _) => auth.isActive,
+          action: _recordDisconnect,
+          kind: .external,
+        ),
+      },
+    );
+  }
+
+  bool _canConnect() => session.isActive && _attempts < 3;
+  void _logTimeout() {}
+  void _onAuthenticated() {}
+  void _recordDisconnect(_ConnEvent? event, Object? data) {}
+}
+''';
+
+        final prepared = preprocessor.prepare(realWorldControllerFile);
+        // Host class wrapper and external imports are stripped.
+        expect(
+          prepared.userLibrarySource,
+          isNot(contains('extends BaseDisposable')),
+        );
+        expect(
+          prepared.userLibrarySource,
+          isNot(contains('package:some_app/')),
+        );
+        // User-declared enums are preserved and missing `.reconnecting` is
+        // merged cleanly without emitting a duplicate enum declaration.
+        expect(
+          RegExp(
+            r'\benum\s+_ConnState\b',
+          ).allMatches(prepared.userLibrarySource).length,
+          1,
+        );
+        expect(prepared.userLibrarySource, contains('reconnecting'));
+        // Helper method is hoisted and `this.` is stripped.
+        expect(
+          prepared.userLibrarySource,
+          contains('_buildAuthenticatedState'),
+        );
+        expect(prepared.userLibrarySource, isNot(contains('this.')));
+
+        // Run real `dart analyze` Pass 1 -> Pass 2 stub synthesis -> execute.
+        final hsmPkgRoot = _findHsmPackageRoot();
+        final dartBin = _findDartExecutable();
+        final tmpDir = Directory.systemTemp.createTempSync(
+          'hsm_realworld_controller_',
+        );
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        File('${tmpDir.path}/pubspec.yaml').writeAsStringSync('''
+name: hsm_import_sandbox
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  hierarchical_state_machine:
+    path: '$hsmPkgRoot'
+''');
+        final libDir = Directory('${tmpDir.path}/lib')..createSync();
+        final binDir = Directory('${tmpDir.path}/bin')..createSync();
+        File(
+          '${libDir.path}/__hsm_yaml_shim.dart',
+        ).writeAsStringSync(kHsmYamlShimSource);
+        File(
+          '${libDir.path}/__hsm_harness.dart',
+        ).writeAsStringSync(kHsmWorkerHarnessSource);
+        File(
+          '${libDir.path}/__user_blueprint.dart',
+        ).writeAsStringSync(prepared.userLibrarySource);
+        File(
+          '${binDir.path}/__extract.dart',
+        ).writeAsStringSync(kHsmWorkerExtractMainSource);
+
+        final pubGet = await Process.run(dartBin, [
+          'pub',
+          'get',
+          '--offline',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pubGet.exitCode,
+          0,
+          reason: '${pubGet.stdout}\n${pubGet.stderr}',
+        );
+
+        final pass1 = await Process.run(dartBin, [
+          'analyze',
+          'lib/__user_blueprint.dart',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(pass1.exitCode, isNot(0));
+
+        final stubs = preprocessor.synthesizePass2Stubs(
+          prepared: prepared,
+          errorLog: '${pass1.stdout}\n${pass1.stderr}',
+        );
+        expect(stubs, isNotNull);
+        expect(stubs, contains('class _RetryPolicy'));
+        expect(
+          stubs,
+          contains('static const Duration backoffDelay = Duration('),
+        );
+        expect(stubs, contains('class AuthSession'));
+        expect(stubs, contains('class ClassOrEnum'));
+        expect(stubs, isNot(contains('enum _ConnState')));
+
+        final pass2Source = prepared.withSameLibraryStubs(stubs!);
+        File(
+          '${libDir.path}/__user_blueprint.dart',
+        ).writeAsStringSync(pass2Source);
+
+        final pass2 = await Process.run(dartBin, [
+          'analyze',
+          'lib/__user_blueprint.dart',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pass2.exitCode,
+          0,
+          reason:
+              'Pass-2 analysis failed:\n${pass2.stdout}\n${pass2.stderr}\n'
+              '--- SOURCE ---\n$pass2Source',
+        );
+
+        final run = await Process.run(dartBin, [
+          'run',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+        final yaml = preprocessor.extractYamlFromConsole('${run.stdout}');
+        expect(yaml, isNotNull);
+        expect(yaml, contains('machine: RelaySessionController'));
+        expect(yaml, contains('guard: _canConnect'));
+        expect(yaml, contains('entry: _onAuthenticated'));
+        expect(yaml, contains('guard: "auth.isActive"'));
+        expect(yaml, contains('action: _recordDisconnect'));
+        expect(yaml, contains('reconnecting'));
+        expect(const StudioAnalyzer().analyze(yaml!).hasErrors, isFalse);
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );

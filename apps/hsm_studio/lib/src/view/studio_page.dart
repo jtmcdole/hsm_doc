@@ -5,6 +5,7 @@ import 'package:hsm_diagram/hsm_diagram.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
+import 'about_dialog.dart';
 import 'code_editor_pane.dart';
 import 'dart_roundtrip_dialogs.dart';
 import 'hit_test.dart';
@@ -24,6 +25,7 @@ enum _MobileOverflowAction {
   downloadPng,
   toggleGrid,
   reset100,
+  about,
 }
 
 /// Top-level responsive HSM Studio shell:
@@ -139,6 +141,10 @@ final class _StudioPageState extends State<StudioPage>
     unawaited(ExportDartDialog.show(context, viewModel: widget.viewModel));
   }
 
+  void _openAbout() {
+    unawaited(AboutStudioDialog.show(context, viewModel: widget.viewModel));
+  }
+
   void _handleMobileOverflow(_MobileOverflowAction action) {
     switch (action) {
       case .importDart:
@@ -157,6 +163,8 @@ final class _StudioPageState extends State<StudioPage>
         widget.viewModel.toggleGrid();
       case .reset100:
         _resetZoom100();
+      case .about:
+        _openAbout();
     }
   }
 
@@ -228,6 +236,7 @@ final class _StudioPageState extends State<StudioPage>
             onZoomOut: _zoomOut,
             onImportDart: _openImportDart,
             onExportDart: _openExportDart,
+            onAbout: _openAbout,
           ),
           Expanded(
             child: ListenableBuilder(
@@ -519,6 +528,13 @@ final class _MobileStudioTopBar extends StatelessWidget {
                     value: .reset100,
                     child: _OverflowItem(Icons.center_focus_weak, 'Reset 100%'),
                   ),
+                  const PopupMenuItem(
+                    value: .about,
+                    child: _OverflowItem(
+                      Icons.help_outline,
+                      'About / SKILL.md',
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -734,6 +750,7 @@ final class _StudioToolbar extends StatelessWidget {
   final VoidCallback onZoomOut;
   final VoidCallback onImportDart;
   final VoidCallback onExportDart;
+  final VoidCallback onAbout;
 
   const _StudioToolbar({
     required this.viewModel,
@@ -745,6 +762,7 @@ final class _StudioToolbar extends StatelessWidget {
     required this.onZoomOut,
     required this.onImportDart,
     required this.onExportDart,
+    required this.onAbout,
   });
 
   @override
@@ -760,132 +778,150 @@ final class _StudioToolbar extends StatelessWidget {
         listenable: Listenable.merge([viewModel, viewportController]),
         builder: (context, _) {
           final zoomPct = (viewportController.scale * 100).round();
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.hub_outlined,
-                  color: Color(0xFF56D4C0),
-                  size: 19,
-                ),
-                const SizedBox(width: 7),
-                const Text(
-                  'HSM Studio',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFF1F3F6),
+          return Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.hub_outlined,
+                        color: Color(0xFF56D4C0),
+                        size: 19,
+                      ),
+                      const SizedBox(width: 7),
+                      const Text(
+                        'HSM Studio',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFF1F3F6),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _PresetDropdown(viewModel: viewModel, onFit: onFit),
+                      const SizedBox(width: 6),
+                      _DirectionToggle(
+                        viewModel: viewModel,
+                        onChanged: onDirectionChanged,
+                      ),
+                      const _ToolbarSeparator(),
+                      _ToolbarIconButton(
+                        key: const Key('hsm_zoom_out'),
+                        icon: Icons.remove,
+                        tooltip: 'Zoom Out (-)',
+                        onPressed: onZoomOut,
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarButton(
+                        key: const Key('hsm_zoom_100'),
+                        label: '$zoomPct%',
+                        onPressed: onReset100,
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarIconButton(
+                        key: const Key('hsm_zoom_in'),
+                        icon: Icons.add,
+                        tooltip: 'Zoom In (+)',
+                        onPressed: onZoomIn,
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarButton(
+                        key: const Key('hsm_zoom_fit'),
+                        icon: Icons.fit_screen_outlined,
+                        label: 'Fit',
+                        onPressed: onFit,
+                      ),
+                      const _ToolbarSeparator(),
+                      _ToolbarButton(
+                        icon: viewModel.showEditor
+                            ? Icons.code_off
+                            : Icons.code,
+                        label: 'YAML',
+                        tooltip: viewModel.showEditor
+                            ? 'Hide YAML Editor'
+                            : 'Show YAML Editor',
+                        onPressed: viewModel.toggleEditor,
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarIconButton(
+                        icon: viewModel.showGrid
+                            ? Icons.grid_on
+                            : Icons.grid_off,
+                        tooltip: viewModel.showGrid ? 'Hide Grid' : 'Show Grid',
+                        onPressed: viewModel.toggleGrid,
+                      ),
+                      const _ToolbarSeparator(),
+                      _ToolbarButton(
+                        key: const Key('hsm_import_dart'),
+                        icon: Icons.file_upload_outlined,
+                        label: 'Import Dart',
+                        tooltip:
+                            'Compile & Import Dart MachineBlueprint (Wasm)',
+                        onPressed: onImportDart,
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarButton(
+                        key: const Key('hsm_export_dart'),
+                        icon: Icons.data_object,
+                        label: 'Export Dart',
+                        tooltip: 'Generate HSM 4.0 Dart Blueprint Skeleton',
+                        onPressed: onExportDart,
+                      ),
+                      const _ToolbarSeparator(),
+                      _ToolbarButton(
+                        key: const Key('hsm_copy_share_link'),
+                        icon: Icons.link,
+                        label: 'Share',
+                        tooltip: 'Copy Share Link',
+                        onPressed: () {
+                          unawaited(viewModel.copyShareLink());
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarIconButton(
+                        key: const Key('hsm_copy_svg'),
+                        icon: Icons.copy_outlined,
+                        tooltip: 'Copy SVG',
+                        onPressed: () {
+                          unawaited(viewModel.copySvg());
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarButton(
+                        key: const Key('hsm_download_svg'),
+                        icon: Icons.download_outlined,
+                        label: 'SVG',
+                        tooltip: 'Download SVG',
+                        accent: true,
+                        onPressed: () {
+                          unawaited(viewModel.exportSvg());
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                      _ToolbarButton(
+                        key: const Key('hsm_download_png'),
+                        icon: Icons.image_outlined,
+                        label: 'PNG',
+                        tooltip: 'Download PNG',
+                        accent: true,
+                        onPressed: () {
+                          unawaited(viewModel.exportPng(rasterizeSceneToPng));
+                        },
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                _PresetDropdown(viewModel: viewModel, onFit: onFit),
-                const SizedBox(width: 10),
-                _DirectionToggle(
-                  viewModel: viewModel,
-                  onChanged: onDirectionChanged,
-                ),
-                const _ToolbarSeparator(),
-                _ToolbarIconButton(
-                  key: const Key('hsm_zoom_out'),
-                  icon: Icons.remove,
-                  tooltip: 'Zoom Out (-)',
-                  onPressed: onZoomOut,
-                ),
-                const SizedBox(width: 4),
-                _ToolbarButton(
-                  key: const Key('hsm_zoom_100'),
-                  label: '$zoomPct%',
-                  onPressed: onReset100,
-                ),
-                const SizedBox(width: 4),
-                _ToolbarIconButton(
-                  key: const Key('hsm_zoom_in'),
-                  icon: Icons.add,
-                  tooltip: 'Zoom In (+)',
-                  onPressed: onZoomIn,
-                ),
-                const SizedBox(width: 4),
-                _ToolbarButton(
-                  key: const Key('hsm_zoom_fit'),
-                  icon: Icons.fit_screen_outlined,
-                  label: 'Fit',
-                  onPressed: onFit,
-                ),
-                const _ToolbarSeparator(),
-                _ToolbarButton(
-                  icon: viewModel.showEditor ? Icons.code_off : Icons.code,
-                  label: 'YAML',
-                  tooltip: viewModel.showEditor
-                      ? 'Hide YAML Editor'
-                      : 'Show YAML Editor',
-                  onPressed: viewModel.toggleEditor,
-                ),
-                const SizedBox(width: 4),
-                _ToolbarIconButton(
-                  icon: viewModel.showGrid ? Icons.grid_on : Icons.grid_off,
-                  tooltip: viewModel.showGrid ? 'Hide Grid' : 'Show Grid',
-                  onPressed: viewModel.toggleGrid,
-                ),
-                const _ToolbarSeparator(),
-                _ToolbarButton(
-                  key: const Key('hsm_import_dart'),
-                  icon: Icons.file_upload_outlined,
-                  label: 'Import Dart',
-                  tooltip: 'Compile & Import Dart MachineBlueprint (Wasm)',
-                  onPressed: onImportDart,
-                ),
-                const SizedBox(width: 4),
-                _ToolbarButton(
-                  key: const Key('hsm_export_dart'),
-                  icon: Icons.data_object,
-                  label: 'Export Dart',
-                  tooltip: 'Generate HSM 4.0 Dart Blueprint Skeleton',
-                  onPressed: onExportDart,
-                ),
-                const _ToolbarSeparator(),
-                _ToolbarButton(
-                  key: const Key('hsm_copy_share_link'),
-                  icon: Icons.link,
-                  label: 'Share',
-                  tooltip: 'Copy Share Link',
-                  onPressed: () {
-                    unawaited(viewModel.copyShareLink());
-                  },
-                ),
-                const SizedBox(width: 4),
-                _ToolbarIconButton(
-                  key: const Key('hsm_copy_svg'),
-                  icon: Icons.copy_outlined,
-                  tooltip: 'Copy SVG',
-                  onPressed: () {
-                    unawaited(viewModel.copySvg());
-                  },
-                ),
-                const SizedBox(width: 4),
-                _ToolbarButton(
-                  key: const Key('hsm_download_svg'),
-                  icon: Icons.download_outlined,
-                  label: 'SVG',
-                  tooltip: 'Download SVG',
-                  accent: true,
-                  onPressed: () {
-                    unawaited(viewModel.exportSvg());
-                  },
-                ),
-                const SizedBox(width: 4),
-                _ToolbarButton(
-                  key: const Key('hsm_download_png'),
-                  icon: Icons.image_outlined,
-                  label: 'PNG',
-                  tooltip: 'Download PNG',
-                  accent: true,
-                  onPressed: () {
-                    unawaited(viewModel.exportPng(rasterizeSceneToPng));
-                  },
-                ),
-              ],
-            ),
+              ),
+              const _ToolbarSeparator(),
+              _ToolbarIconButton(
+                key: const Key('hsm_about_button'),
+                icon: Icons.help_outline,
+                tooltip: 'About HSM Studio, Docs & Agent SKILL.md',
+                onPressed: onAbout,
+              ),
+            ],
           );
         },
       ),
@@ -1022,7 +1058,7 @@ final class _ToolbarSeparator extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 1,
     height: 20,
-    margin: const EdgeInsets.symmetric(horizontal: 5),
+    margin: const EdgeInsets.symmetric(horizontal: 4),
     color: const Color(0xFF2D3139),
   );
 }
@@ -1086,7 +1122,7 @@ final class _ToolbarButton extends StatelessWidget {
             : const Color(0xFF23272E),
         foregroundColor: const Color(0xFFF1F3F6),
         minimumSize: const Size(0, 28),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       child: Row(

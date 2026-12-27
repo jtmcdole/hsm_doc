@@ -114,6 +114,10 @@ final class PreparedDartImport {
   /// Names of top-level enums/classes/typedefs declared directly by the user.
   final Set<String> declaredTypes;
 
+  /// Names of user-declared `enum` declarations preserved in
+  /// [baseUserLibrarySource].
+  final Set<String> declaredEnums;
+
   /// Callback labels extracted during preprocessing (for diagnostics/telemetry).
   final List<String> extractedLabels;
 
@@ -125,6 +129,7 @@ final class PreparedDartImport {
     required this.proactiveEnums,
     required this.blueprintTypeArgs,
     required this.declaredTypes,
+    this.declaredEnums = const {},
     required this.extractedLabels,
   });
 
@@ -137,10 +142,15 @@ final class PreparedDartImport {
   }
 }
 
-/// Pure-Dart preprocessor that transforms pasted monolithic Dart blueprint code
-/// into an extractable library for `package:dartpad`, preserving callback
-/// expression labels and synthesizing same-library stubs for missing
-/// enums/symbols (including library-private `_State` / `_Event` enums).
+/// Pure-Dart preprocessor that transforms pasted Dart blueprint files or
+/// snippets into an extractable single-library source for `package:dartpad`.
+///
+/// Handles complex production files by stripping unsupported imports, slicing
+/// `(Port)?MachineBlueprint` declarations and blueprint-subtree helper methods
+/// out of enclosing host classes, preserving user-declared enums (merging
+/// missing dot-shorthand constants cleanly), eliding callback bodies while
+/// retaining expression labels, and synthesizing same-library stubs for
+/// missing enums, `Duration`/scalar constants, iterables, and referenced types.
 final class DartBlueprintPreprocessor {
   /// Creates a [DartBlueprintPreprocessor].
   const DartBlueprintPreprocessor();
@@ -157,15 +167,23 @@ final class DartBlueprintPreprocessor {
       normalized,
     );
     final extractedLabels = <String>[];
-    final rewrittenBody = _rewriteCallbacks(
+    final slicedBody = _sliceAndBuildResolvableBody(
       bodyWithoutImports,
       extractedLabels,
     );
-    final declaredTypes = _findDeclaredTypes(rewrittenBody);
-    final bpTypeArgs = _extractBlueprintTypeArgs(rewrittenBody);
-    final resolvedLibraryBody = _buildResolvableLibraryBody(rewrittenBody);
+    final bpTypeArgs = _extractBlueprintTypeArgs(slicedBody);
+    final mergedBody = _mergeMissingBlueprintEnumValues(
+      slicedBody,
+      blueprintTypeArgs: bpTypeArgs,
+    );
+    final declaredTypes = _findDeclaredTypes(mergedBody);
+    final declaredEnums = _findDeclaredEnums(mergedBody);
 
     final baseBuf = StringBuffer()
+      ..writeln(
+        '// ignore_for_file: unused_import, unused_element, '
+        'unused_element_parameter, unused_local_variable, unused_field',
+      )
       ..writeln(
         "import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';",
       );
@@ -175,7 +193,7 @@ final class DartBlueprintPreprocessor {
     baseBuf
       ..writeln("import '__hsm_harness.dart';")
       ..writeln()
-      ..writeln(resolvedLibraryBody);
+      ..writeln(mergedBody);
     final baseUserSource = '$baseBuf';
 
     // Proactively synthesize undeclared `<S>`, `<E>`, `<Ent>`, `<Ext>` enums
@@ -190,6 +208,7 @@ final class DartBlueprintPreprocessor {
     final initialStubs = _formatSameLibraryStubs(
       enums: proactiveEnums,
       constDecls: const {},
+      classDecls: const {},
       headerComment:
           '// Auto-synthesized same-library enum stubs for undeclared blueprint types.',
     );
@@ -207,34 +226,44 @@ final class DartBlueprintPreprocessor {
       },
       blueprintTypeArgs: bpTypeArgs,
       declaredTypes: declaredTypes,
+      declaredEnums: declaredEnums,
       extractedLabels: List.unmodifiable(extractedLabels),
     );
   }
 
-  /// Synthesizes same-library stub declarations (enums and missing helper
-  /// constants/functions) for Pass 2 based on Pass-1 analyzer [errorLog] and
-  /// [prepared].
+  /// Synthesizes same-library stub declarations (enums, permissive stub
+  /// classes, `Duration`/scalar/iterable constants, and functions) for Pass 2
+  /// based on Pass-1 analyzer [errorLog] and [prepared].
   ///
   /// The returned snippet is meant to be appended to
   /// [PreparedDartImport.baseUserLibrarySource] via
   /// [PreparedDartImport.withSameLibraryStubs] so library-private identifiers
-  /// (such as `_SyncState`, `_SyncEvent`, `_kTimeout`) remain visible in the
-  /// exact same library as the user's blueprint.
+  /// remain visible in the exact same library as the user's blueprint.
   ///
-  /// Returns `null` if no new actionable missing enums, enum values, or stub
-  /// symbols could be inferred beyond [PreparedDartImport.proactiveEnums].
+  /// Returns `null` if no new actionable missing enums, enum values, stub
+  /// classes, or symbols could be inferred beyond
+  /// [PreparedDartImport.proactiveEnums] (and [previousStubs] if provided).
   String? synthesizePass2Stubs({
     required PreparedDartImport prepared,
     required String errorLog,
+    String? previousStubs,
   }) {
     final source = prepared.baseUserLibrarySource;
     final missingNames = _extractUndefinedSymbols(errorLog);
-    final missingEnumMembers = _extractMissingMemberMap(errorLog);
+    final missingMemberMap = _extractMissingMemberMap(errorLog);
+    final expectedTypeHints = _extractExpectedTypeHints(errorLog);
 
     final enumCandidates = <String, Set<String>>{
       for (final MapEntry(:key, :value) in prepared.proactiveEnums.entries)
         key: {...value},
     };
+    final classStubs = <String, String>{};
+    final constDecls = <String, String>{};
+
+    // Preserve any stubs already synthesized in an earlier reactive pass so
+    // Pass 3 accumulates cleanly on top of Pass 2.
+    final prevStubsText = previousStubs ?? '';
+    final prevDeclared = _findDeclaredTypes(prevStubsText);
     var addedActionableStub = false;
     final typeArgs = prepared.blueprintTypeArgs;
 
@@ -247,12 +276,14 @@ final class DartBlueprintPreprocessor {
         return;
       }
       if (missingNames.contains(typeName) ||
+          missingMemberMap.containsKey(typeName) ||
           errorLog.contains("'$typeName'") ||
           errorLog.contains(typeName)) {
         final existing = enumCandidates[typeName];
         final values = <String>{
           ...?existing,
           ..._findPrefixedMembers(source, typeName),
+          ...?missingMemberMap[typeName],
           ...scan(),
         };
         if (values.isEmpty) values.add('initial');
@@ -274,27 +305,60 @@ final class DartBlueprintPreprocessor {
       () => _scanDotShorthandPorts(source, isExit: true),
     );
 
-    // 2. Collect any other `EnumName.member` prefixes whose `EnumName` is
-    //    reported undefined by the compiler/analyzer.
-    for (final name in missingNames) {
+    // 2. Classify remaining missing type / prefix names into either enums
+    //    (when used in HSM enum-bound positions such as `entry:` / `exit:`
+    //    ports or state/event slots) or permissive stub classes (for config
+    //    holders like `_RetryPolicy`, models like `AuthSession`, etc.).
+    var durationStubCounter = 0;
+    String nextDurationLiteral() {
+      durationStubCounter++;
+      return 'Duration(milliseconds: ${durationStubCounter * 100})';
+    }
+
+    final allCandidateTypes = <String>{
+      ...missingNames,
+      ...missingMemberMap.keys,
+      ...prevDeclared,
+    };
+    for (final name in allCandidateTypes) {
       if (prepared.declaredTypes.contains(name) ||
           enumCandidates.containsKey(name) ||
           _builtInTypes.contains(name)) {
         continue;
       }
       final prefixed = _findPrefixedMembers(source, name);
-      if (prefixed.isNotEmpty) {
-        enumCandidates[name] = prefixed;
-        addedActionableStub = true;
+      final missingMembers = missingMemberMap[name] ?? const <String>{};
+      final allMembers = <String>{...prefixed, ...missingMembers};
+
+      if (_isEnumContextPrefix(source, name) &&
+          allMembers.isNotEmpty &&
+          !_hasClassOnlyUsage(source, name, allMembers)) {
+        enumCandidates[name] = allMembers;
+        if (!prevDeclared.contains(name)) addedActionableStub = true;
+        continue;
+      }
+
+      if (_looksLikeTypeName(name) || allMembers.isNotEmpty) {
+        final stubClass = _buildPermissiveStubClass(
+          source: source,
+          className: name,
+          members: allMembers,
+          errorLog: errorLog,
+          nextDurationLiteral: nextDurationLiteral,
+        );
+        classStubs[name] = stubClass;
+        if (!prevStubsText.contains(stubClass.trim())) {
+          addedActionableStub = true;
+        }
       }
     }
 
-    // 3. Honor explicit missing enum members when the enum itself wasn't
-    //    declared by the user (including merging missing values into a
-    //    proactively synthesized enum).
-    for (final MapEntry(:key, :value) in missingEnumMembers.entries) {
-      if (!prepared.declaredTypes.contains(key)) {
-        final target = enumCandidates[key] ??= <String>{};
+    // 3. Honor explicit missing enum members on synthesized enums (missing
+    //    members on user-declared enums are handled by [mergeEnumMembersInSource]).
+    for (final MapEntry(:key, :value) in missingMemberMap.entries) {
+      if (!prepared.declaredTypes.contains(key) &&
+          enumCandidates.containsKey(key)) {
+        final target = enumCandidates[key]!;
         final before = target.length;
         target.addAll(value);
         if (target.length > before) {
@@ -303,28 +367,31 @@ final class DartBlueprintPreprocessor {
       }
     }
 
-    // 4. Remaining undefined non-enum identifiers (e.g. `kTimeout` or helper
-    //    constants referenced in blueprint topology).
-    final stubConsts = <String, String>{};
-    for (final name in missingNames) {
+    // 4. Remaining undefined non-type identifiers (constants, duration refs,
+    //    iterables, or helper functions referenced in blueprint topology).
+    final nonTypeNames = <String>{
+      ...missingNames,
+      ..._extractStubbedValueNames(prevStubsText),
+    };
+    for (final name in nonTypeNames) {
       if (enumCandidates.containsKey(name) ||
+          classStubs.containsKey(name) ||
           prepared.declaredTypes.contains(name) ||
           _builtInTypes.contains(name)) {
         continue;
       }
-      if (_isDurationIdentifier(source, name)) {
-        stubConsts[name] = 'const Duration $name = Duration(seconds: 1);';
-      } else if (_isNameIdentifier(source, name)) {
-        stubConsts[name] = "const String $name = '$name';";
-      } else if (_isInvokedIdentifier(source, name)) {
-        stubConsts[name] =
-            'dynamic $name([Object? a, Object? b, Object? c]) => null;';
-      } else if (!_looksLikeTypeName(name)) {
-        stubConsts[name] = 'const dynamic $name = null;';
+      final decl = _buildValueOrFunctionStub(
+        source: source,
+        name: name,
+        expectedType: expectedTypeHints[name],
+        nextDurationLiteral: nextDurationLiteral,
+      );
+      if (decl != null) {
+        constDecls[name] = decl;
+        if (!prevStubsText.contains(decl)) {
+          addedActionableStub = true;
+        }
       }
-    }
-    if (stubConsts.isNotEmpty) {
-      addedActionableStub = true;
     }
 
     if (!addedActionableStub) {
@@ -333,10 +400,1000 @@ final class DartBlueprintPreprocessor {
 
     return _formatSameLibraryStubs(
       enums: enumCandidates,
-      constDecls: stubConsts,
+      constDecls: constDecls,
+      classDecls: classStubs,
       headerComment:
           '// Auto-synthesized same-library stubs from analyzer diagnostics.',
     );
+  }
+
+  /// Merges any missing constant names reported in [errorLog] into
+  /// user-declared simple `enum` declarations within [source].
+  ///
+  /// Returns `(updatedSource, changed)`.
+  (String, bool) mergeMissingDeclaredEnumMembers({
+    required String source,
+    required Set<String> declaredEnums,
+    required String errorLog,
+  }) {
+    if (declaredEnums.isEmpty) return (source, false);
+    final missingMap = _extractMissingMemberMap(errorLog);
+    var updated = source;
+    var changed = false;
+    for (final MapEntry(:key, :value) in missingMap.entries) {
+      if (!declaredEnums.contains(key) || value.isEmpty) continue;
+      final (next, didMerge) = _mergeConstantsIntoEnum(updated, key, value);
+      if (didMerge) {
+        updated = next;
+        changed = true;
+      }
+    }
+    return (updated, changed);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Blueprint slicing & host-class extraction
+  // ---------------------------------------------------------------------------
+
+  String _sliceAndBuildResolvableBody(
+    String code,
+    List<String> extractedLabels,
+  ) {
+    final trimmed = code.trim();
+
+    // Case 1: Bare `MachineBlueprint` / `PortMachineBlueprint` expression.
+    if (RegExp(
+      r'^(?:const\s+)?(?:Port)?MachineBlueprint\b',
+    ).hasMatch(trimmed)) {
+      final expr = trimmed.endsWith(';')
+          ? trimmed.substring(0, trimmed.length - 1).trim()
+          : trimmed;
+      final rewritten = _rewriteCallbacks(
+        _stripThisAndSuperReceivers(expr),
+        extractedLabels,
+      );
+      return '''
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
+''';
+    }
+
+    final decls = _parseTopLevelDeclarations(trimmed);
+
+    // Check if the blueprint lives inside a host `class` / `mixin` / `extension`
+    // while no top-level blueprint factory/variable exists.
+    final hasTopLevelBlueprint = decls.any(
+      (d) =>
+          d.kind == _TopDeclKind.callableOrVar &&
+          d.name != 'main' &&
+          _containsBlueprintCtor(d.text),
+    );
+    final hostClass = hasTopLevelBlueprint
+        ? null
+        : _findEnclosingBlueprintClass(decls);
+
+    if (hostClass != null) {
+      final sliced = _extractFromHostClass(
+        hostClass: hostClass,
+        allDecls: decls,
+        extractedLabels: extractedLabels,
+      );
+      if (sliced != null) return sliced;
+    }
+
+    // Top-level blueprint or blueprint inside `main()`: drop unreferenced
+    // unrelated classes that have unresolved external supertypes so pasting a
+    // file with both a top-level blueprint and a Flutter widget/service class
+    // still compiles cleanly.
+    final cleanedDecls = _filterTopLevelDeclarations(decls);
+    final rewritten = _rewriteCallbacks(cleanedDecls, extractedLabels);
+    return _buildResolvableTopLevelBody(rewritten);
+  }
+
+  _TopDecl? _findEnclosingBlueprintClass(List<_TopDecl> decls) {
+    for (final d in decls) {
+      if (d.kind == _TopDeclKind.classLike &&
+          d.bodyOpen != null &&
+          d.bodyClose != null &&
+          _containsBlueprintCtor(d.text)) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  String? _extractFromHostClass({
+    required _TopDecl hostClass,
+    required List<_TopDecl> allDecls,
+    required List<String> extractedLabels,
+  }) {
+    final classBody = hostClass.text.substring(
+      hostClass.bodyOpen! - hostClass.start + 1,
+      hostClass.bodyClose! - hostClass.start,
+    );
+    final members = _parseClassMembers(classBody, className: hostClass.name);
+    if (members.isEmpty) return null;
+
+    // Prefer non-constructor blueprint field/getter/method; fall back to
+    // constructor if the blueprint is constructed inline in the constructor.
+    _ClassMember? rootMember;
+    for (final m in members) {
+      if (!m.isConstructor && _containsBlueprintCtor(m.text)) {
+        rootMember = m;
+        break;
+      }
+    }
+    rootMember ??= members.cast<_ClassMember?>().firstWhere(
+      (m) => m != null && _containsBlueprintCtor(m.text),
+      orElse: () => null,
+    );
+    if (rootMember == null) return null;
+
+    final hoistedOrder = <String>[];
+    final hoistedNames = <String>{};
+    final membersByName = <String, _ClassMember>{
+      for (final m in members)
+        if (!m.isConstructor && m.name != null) m.name!: m,
+    };
+
+    final rootSnippet = _buildHostRootBlueprintSnippet(
+      rootMember,
+      extractedLabels,
+      hostClassName: hostClass.name,
+    );
+    if (rootSnippet == null) return null;
+    if (rootMember.name != null) {
+      hoistedNames.add(rootMember.name!);
+    }
+
+    // Transitively hoist referenced host-class helper methods, getters, and
+    // fields (rewriting `this.`/`super.`/`HostClass.` and eliding callbacks on
+    // each hoisted helper before scanning its identifiers so callback-only
+    // helpers stay excluded).
+    final workQueue = <String>[rootSnippet];
+    while (workQueue.isNotEmpty) {
+      final chunk = workQueue.removeAt(0);
+      for (final ident in _collectReferencedIdentifiers(chunk)) {
+        if (hoistedNames.contains(ident)) continue;
+        final member = membersByName[ident];
+        if (member == null) continue;
+        hoistedNames.add(ident);
+        final hoisted = _hoistClassMember(
+          member,
+          extractedLabels,
+          hostClassName: hostClass.name,
+        );
+        if (hoisted != null) {
+          hoistedOrder.add(hoisted);
+          workQueue.add(hoisted);
+        }
+      }
+    }
+
+    // Collect top-level declarations from the rest of the file:
+    // - Always keep all user-declared `enum`s and `typedef`s.
+    // - Keep other top-level constants, functions, and helper classes that are
+    //   referenced transitively by the hoisted code (or enums).
+    final extractedSeed = '$rootSnippet\n${hoistedOrder.join('\n')}';
+    final keptTopDecls = _selectTopLevelDeclsForExtracted(
+      allDecls: allDecls,
+      excludeDecl: hostClass,
+      extractedSeed: extractedSeed,
+      extractedLabels: extractedLabels,
+    );
+
+    final out = StringBuffer();
+    for (final decl in keptTopDecls) {
+      out
+        ..writeln(decl)
+        ..writeln();
+    }
+    for (final helper in hoistedOrder) {
+      out
+        ..writeln(helper)
+        ..writeln();
+    }
+    out.writeln(rootSnippet);
+    return '$out'.trim();
+  }
+
+  String? _buildHostRootBlueprintSnippet(
+    _ClassMember rootMember,
+    List<String> extractedLabels, {
+    String? hostClassName,
+  }) {
+    final cleanedMember = _stripMemberModifiers(rootMember.text);
+    final noThis = _stripThisAndSuperReceivers(
+      cleanedMember,
+      hostClassName: hostClassName,
+    );
+
+    // 1. Field with initializer (`late final _blueprint = MachineBlueprint<...>(...);`)
+    if (rootMember.isField && rootMember.hasInitializer) {
+      final eqIdx = _findTopLevelEquals(noThis);
+      if (eqIdx != -1) {
+        var initExpr = noThis.substring(eqIdx + 1).trim();
+        if (initExpr.endsWith(';')) {
+          initExpr = initExpr.substring(0, initExpr.length - 1).trim();
+        }
+        final rewritten = _rewriteCallbacks(initExpr, extractedLabels);
+        return 'MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>\n'
+            '    $rewritten;';
+      }
+    }
+
+    // 2. Getter (`MachineBlueprint<...> get blueprint => ...;` or `{ ... }`)
+    if (rootMember.isGetter) {
+      final getMatch = RegExp(r'\bget\s+[A-Za-z_]\w*\s*').firstMatch(noThis);
+      if (getMatch != null) {
+        final bodyPart = noThis.substring(getMatch.end).trim();
+        final rewritten = _rewriteCallbacks(bodyPart, extractedLabels);
+        return 'MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() '
+            '$rewritten';
+      }
+    }
+
+    // 3. Method returning `(Port)?MachineBlueprint` (zero-arg, optional-arg,
+    //    or parameterized — synthesize default values for required params).
+    if (rootMember.isMethod &&
+        rootMember.name != null &&
+        RegExp(r'^(?:Port)?MachineBlueprint\b').hasMatch(noThis.trimLeft())) {
+      final openParen = noThis.indexOf('(');
+      final closeParen = openParen == -1
+          ? -1
+          : _findMatchingDelimiter(noThis, openParen, '(', ')');
+      if (closeParen != -1) {
+        final params = noThis.substring(openParen + 1, closeParen).trim();
+        final callArgs = _buildDefaultCallArgsForParams(params);
+        if (callArgs != null) {
+          final rewritten = _rewriteCallbacks(noThis, extractedLabels);
+          return '$rewritten\n\n'
+              'MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => '
+              '${rootMember.name}($callArgs);';
+        }
+      }
+    }
+
+    // 4. Blueprint constructed inside a constructor or `void _init()` method:
+    //    hoist the constructor expression directly.
+    final expr = _extractBlueprintConstructorCall(noThis);
+    if (expr == null) return null;
+    final rewritten = _rewriteCallbacks(expr, extractedLabels);
+    return 'MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>\n'
+        '    $rewritten;';
+  }
+
+  String? _buildDefaultCallArgsForParams(String params) {
+    if (params.isEmpty || params.startsWith('[')) return '';
+    final args = <String>[];
+    final tokens = _tokenizeDart(params);
+    var i = 0;
+    while (i < tokens.length) {
+      final t = tokens[i];
+      if (t.depth == 0 && t.text == '[') break;
+      if (t.depth == 0 && t.text == '{') {
+        final closeBrace = _findMatchingDelimiter(params, t.start, '{', '}');
+        if (closeBrace == -1) return null;
+        final namedBody = params.substring(t.start + 1, closeBrace);
+        for (final part in _splitTopLevelCommas(namedBody)) {
+          final trimmed = part.trim();
+          if (!trimmed.startsWith('required ')) continue;
+          final withoutReq = trimmed.substring('required '.length).trim();
+          final eqIdx = _findTopLevelEquals(withoutReq);
+          final decl =
+              (eqIdx == -1 ? withoutReq : withoutReq.substring(0, eqIdx))
+                  .trim();
+          final (typeText, name) = _splitParamTypeAndName(decl);
+          if (name == null) return null;
+          args.add('$name: ${_defaultValueForType(typeText)}');
+        }
+        break;
+      }
+      final segStart = t.start;
+      while (i < tokens.length &&
+          !(tokens[i].depth == 0 &&
+              (tokens[i].text == ',' ||
+                  tokens[i].text == '{' ||
+                  tokens[i].text == '['))) {
+        i++;
+      }
+      final segEnd = i < tokens.length ? tokens[i].start : params.length;
+      final decl = params.substring(segStart, segEnd).trim();
+      if (decl.isNotEmpty) {
+        final (typeText, _) = _splitParamTypeAndName(decl);
+        args.add(_defaultValueForType(typeText));
+      }
+      if (i < tokens.length && tokens[i].text == ',') i++;
+    }
+    return args.join(', ');
+  }
+
+  List<String> _splitTopLevelCommas(String text) {
+    final parts = <String>[];
+    final tokens = _tokenizeDart(text);
+    var start = 0;
+    for (final t in tokens) {
+      if (t.depth == 0 && t.text == ',') {
+        parts.add(text.substring(start, t.start));
+        start = t.end;
+      }
+    }
+    if (start < text.length) {
+      parts.add(text.substring(start));
+    }
+    return parts;
+  }
+
+  (String?, String?) _splitParamTypeAndName(String decl) {
+    final cleaned = _stripLeadingAnnotations(decl)
+        .replaceFirst(RegExp(r'^covariant\s+'), '')
+        .replaceFirst(RegExp(r'^final\s+'), '')
+        .trim();
+    final tokens = _tokenizeDart(cleaned);
+    if (tokens.isEmpty) return (null, null);
+    final name = _validDartIdent.hasMatch(tokens.last.text)
+        ? tokens.last.text
+        : null;
+    if (tokens.length == 1) return (null, name);
+    final typeText = cleaned
+        .substring(0, tokens[tokens.length - 1].start)
+        .trim();
+    return (typeText.isEmpty ? null : typeText, name);
+  }
+
+  String? _hoistClassMember(
+    _ClassMember member,
+    List<String> extractedLabels, {
+    String? hostClassName,
+  }) {
+    if (member.isField && !member.hasInitializer) {
+      final name = member.name;
+      if (name == null) return null;
+      final typeText = member.typeText?.trim();
+      final defaultExpr = _defaultValueForType(typeText);
+      if (typeText != null && typeText.isNotEmpty) {
+        return 'final $typeText $name = $defaultExpr;';
+      }
+      return 'final dynamic $name = $defaultExpr;';
+    }
+    final cleaned = _stripMemberModifiers(member.text);
+    final noThis = _stripThisAndSuperReceivers(
+      cleaned,
+      hostClassName: hostClassName,
+    );
+    return _rewriteCallbacks(noThis, extractedLabels);
+  }
+
+  String _defaultValueForType(String? typeText) {
+    if (typeText == null || typeText.isEmpty || typeText.endsWith('?')) {
+      return 'null';
+    }
+    final base = typeText.split('<').first.trim();
+    switch (base) {
+      case 'int':
+        return '0';
+      case 'double' || 'num':
+        return '0.0';
+      case 'bool':
+        return 'false';
+      case 'String':
+        return "''";
+      case 'Duration':
+        return 'const Duration(milliseconds: 100)';
+      case 'List' || 'Iterable':
+        return 'const <Never>[]';
+      case 'Set':
+        return 'const <Never>{}';
+      case 'Map':
+        return 'const <Never, Never>{}';
+      case 'dynamic' || 'Object' || 'void':
+        return 'null';
+      default:
+        if (_looksLikeTypeName(base)) {
+          return '$typeText()';
+        }
+        return 'null';
+    }
+  }
+
+  List<String> _selectTopLevelDeclsForExtracted({
+    required List<_TopDecl> allDecls,
+    required _TopDecl excludeDecl,
+    required String extractedSeed,
+    required List<String> extractedLabels,
+  }) {
+    final keptIndices = <int>{};
+    final byName = <String, int>{};
+
+    for (var i = 0; i < allDecls.length; i++) {
+      final d = allDecls[i];
+      if (identical(d, excludeDecl)) continue;
+      if (d.name == 'main') continue;
+      if (d.name != null) byName[d.name!] = i;
+      if (d.kind == _TopDeclKind.enumDecl ||
+          d.kind == _TopDeclKind.typedefDecl) {
+        keptIndices.add(i);
+      }
+    }
+
+    // Transitively include any referenced top-level helper functions, vars,
+    // constants, or classes declared in the same pasted file.
+    final queue = <String>[
+      extractedSeed,
+      for (final idx in keptIndices) allDecls[idx].text,
+    ];
+    while (queue.isNotEmpty) {
+      final chunk = queue.removeAt(0);
+      for (final ident in _collectReferencedIdentifiers(chunk)) {
+        final idx = byName[ident];
+        if (idx == null || !keptIndices.add(idx)) continue;
+        queue.add(allDecls[idx].text);
+      }
+    }
+
+    final sortedIndices = keptIndices.toList()..sort();
+    return [
+      for (final idx in sortedIndices)
+        allDecls[idx].kind == _TopDeclKind.callableOrVar
+            ? _rewriteCallbacks(allDecls[idx].text, extractedLabels)
+            : allDecls[idx].text,
+    ];
+  }
+
+  String _filterTopLevelDeclarations(List<_TopDecl> decls) {
+    if (decls.isEmpty) return '';
+    final declaredNames = {
+      for (final d in decls)
+        if (d.name != null) d.name!,
+    };
+    final nonClassText = StringBuffer();
+    for (final d in decls) {
+      if (d.kind != _TopDeclKind.classLike && d.name != 'main') {
+        nonClassText.writeln(d.text);
+      }
+    }
+    final referenced = _collectReferencedIdentifiers('$nonClassText');
+
+    final kept = <String>[];
+    for (final d in decls) {
+      if (d.kind == _TopDeclKind.classLike) {
+        final isReferenced = d.name != null && referenced.contains(d.name);
+        final hasUnknownSuper = _hasUndeclaredSupertype(d.text, declaredNames);
+        if (!isReferenced && hasUnknownSuper) {
+          continue;
+        }
+      }
+      kept.add(d.text);
+    }
+    return kept.join('\n\n');
+  }
+
+  bool _hasUndeclaredSupertype(String classDecl, Set<String> declaredNames) {
+    final headerEnd = classDecl.indexOf('{');
+    final header = headerEnd == -1
+        ? classDecl
+        : classDecl.substring(0, headerEnd);
+    final superMatch = RegExp(
+      r'\b(?:extends|with|implements)\s+([A-Za-z_]\w*)',
+    ).allMatches(header);
+    for (final m in superMatch) {
+      final sup = m.group(1)!;
+      if (!declaredNames.contains(sup) && !_builtInTypes.contains(sup)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _buildResolvableTopLevelBody(String code) {
+    final trimmed = code.trim();
+
+    // Case 1: Bare `MachineBlueprint` / `PortMachineBlueprint` expression.
+    if (RegExp(
+      r'^(?:const\s+)?(?:Port)?MachineBlueprint\b',
+    ).hasMatch(trimmed)) {
+      final expr = trimmed.endsWith(';')
+          ? trimmed.substring(0, trimmed.length - 1).trim()
+          : trimmed;
+      return '''
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $expr;
+''';
+    }
+
+    // Case 2: Top-level zero-arg (or optional-only) factory function returning
+    // `MachineBlueprint` or `PortMachineBlueprint`.
+    final topLevelFactory = _findTopLevelBlueprintFactory(trimmed);
+    if (topLevelFactory != null) {
+      return '''
+$trimmed
+
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $topLevelFactory();
+''';
+    }
+
+    // Case 3: Top-level variable or getter holding/returning a blueprint.
+    final topLevelVar = _findTopLevelBlueprintVarOrGetter(trimmed);
+    if (topLevelVar != null) {
+      return '''
+$trimmed
+
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $topLevelVar;
+''';
+    }
+
+    // Case 4: Blueprint constructed inside `main()` (e.g. `example/export_yaml.dart`).
+    final expr = _extractBlueprintConstructorCall(trimmed);
+    if (expr != null) {
+      final withoutMain = _removeMainFunction(trimmed);
+      return '''
+$withoutMain
+
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $expr;
+''';
+    }
+
+    // Fallback: emit code as-is so the Dart analyzer surfaces exact errors.
+    return '''
+$trimmed
+
+MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
+    throw StateError('No MachineBlueprint declaration found.');
+''';
+  }
+
+  // ---------------------------------------------------------------------------
+  // User-declared enum merging
+  // ---------------------------------------------------------------------------
+
+  String _mergeMissingBlueprintEnumValues(
+    String code, {
+    required ({String? state, String? event, String? entry, String? exit})
+    blueprintTypeArgs,
+  }) {
+    final declaredEnums = _findDeclaredEnums(code);
+    if (declaredEnums.isEmpty) return code;
+
+    var updated = code;
+
+    void mergeFor(String? enumName, Set<String> Function() scan) {
+      if (enumName == null || !declaredEnums.contains(enumName)) return;
+      final needed = <String>{
+        ..._findPrefixedMembers(updated, enumName),
+        ...scan(),
+      };
+      if (needed.isEmpty) return;
+      final (next, _) = _mergeConstantsIntoEnum(updated, enumName, needed);
+      updated = next;
+    }
+
+    mergeFor(blueprintTypeArgs.state, () => _scanDotShorthandStates(updated));
+    mergeFor(blueprintTypeArgs.event, () => _scanDotShorthandEvents(updated));
+    mergeFor(
+      blueprintTypeArgs.entry,
+      () => _scanDotShorthandPorts(updated, isExit: false),
+    );
+    mergeFor(
+      blueprintTypeArgs.exit,
+      () => _scanDotShorthandPorts(updated, isExit: true),
+    );
+    return updated;
+  }
+
+  (String, bool) _mergeConstantsIntoEnum(
+    String source,
+    String enumName,
+    Set<String> neededMembers,
+  ) {
+    final match = RegExp(
+      '\\benum\\s+${RegExp.escape(enumName)}\\b[^{]*\\{',
+    ).firstMatch(source);
+    if (match == null) return (source, false);
+    final openBrace = match.end - 1;
+    final closeBrace = _findMatchingDelimiter(source, openBrace, '{', '}');
+    if (closeBrace == -1) return (source, false);
+
+    final body = source.substring(openBrace + 1, closeBrace);
+    final tokens = _tokenizeDart(body);
+
+    // Find the end of the enum constant list (first depth-0 `;`, or end of body).
+    var semiOffset = body.length;
+    for (final tok in tokens) {
+      if (tok.depth == 0 && tok.text == ';') {
+        semiOffset = tok.start;
+        break;
+      }
+    }
+    final constantsSection = body.substring(0, semiOffset);
+    final constTokens = _tokenizeDart(constantsSection);
+
+    // Enhanced enums with required constructor arguments (constants followed by
+    // `(...)`) cannot safely accept bare appended identifiers without args.
+    for (var i = 0; i + 1 < constTokens.length; i++) {
+      if (constTokens[i].depth == 0 &&
+          _validDartIdent.hasMatch(constTokens[i].text) &&
+          constTokens[i + 1].text == '(') {
+        return (source, false);
+      }
+    }
+
+    final existing = <String>{};
+    for (var i = 0; i < constTokens.length; i++) {
+      final tok = constTokens[i];
+      if (tok.depth != 0) continue;
+      if (i > 0 && constTokens[i - 1].text == '@') continue;
+      if (_validDartIdent.hasMatch(tok.text) &&
+          !_dartKeywords.contains(tok.text)) {
+        existing.add(tok.text);
+      }
+    }
+
+    final missing = [
+      for (final m in neededMembers)
+        if (_validDartIdent.hasMatch(m) &&
+            !_dartKeywords.contains(m) &&
+            !existing.contains(m))
+          m,
+    ];
+    if (missing.isEmpty) return (source, false);
+
+    final trimmedConst = constantsSection.trimRight();
+    final needsComma = trimmedConst.isNotEmpty && !trimmedConst.endsWith(',');
+    final insertion = '${needsComma ? ', ' : ' '}${missing.join(', ')}';
+    final insertAt = openBrace + 1 + trimmedConst.length;
+    final next =
+        '${source.substring(0, insertAt)}$insertion${source.substring(insertAt)}';
+    return (next, true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Contextual stub builders (enums, classes, Duration/scalar/iterable values)
+  // ---------------------------------------------------------------------------
+
+  bool _isEnumContextPrefix(String source, String name) {
+    final stripped = _stripStringsAndComments(source);
+    final esc = RegExp.escape(name);
+    if (RegExp(
+      '\\b(?:id|initial|target|owner|entry|exit)\\s*:\\s*$esc\\.[A-Za-z_]\\w*',
+    ).hasMatch(stripped)) {
+      return true;
+    }
+    if (RegExp(
+      '\\b(?:on|entryPoints|exitPoints)\\s*:\\s*(?:const\\s+)?(?:<[^>]+>\\s*)?\\{[^}]*\\b$esc\\.[A-Za-z_]\\w*\\s*:',
+    ).hasMatch(stripped)) {
+      return true;
+    }
+    if (RegExp(
+      '\\bdefer\\s*:\\s*(?:const\\s+)?(?:<[^>]+>\\s*)?[\\{\\[][^\\}\\]]*\\b$esc\\.[A-Za-z_]\\w*',
+    ).hasMatch(stripped)) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _hasClassOnlyUsage(String source, String name, Set<String> members) {
+    final stripped = _stripStringsAndComments(source);
+    final esc = RegExp.escape(name);
+    // Direct constructor call `Name(...)` or `const Name(...)`
+    if (RegExp('\\b$esc\\s*(?:<[^>]+>\\s*)?\\(').hasMatch(stripped)) {
+      return true;
+    }
+    // Used in `extends` / `with` / `implements`
+    if (RegExp(
+      '\\b(?:extends|with|implements)\\s+$esc\\b',
+    ).hasMatch(stripped)) {
+      return true;
+    }
+    // Any static member used in `duration:` or `name:` or called as a method
+    for (final m in members) {
+      final mEsc = RegExp.escape(m);
+      if (RegExp(
+        '\\b(?:duration|name)\\s*:\\s*$esc\\.$mEsc\\b',
+      ).hasMatch(stripped)) {
+        return true;
+      }
+      if (RegExp('\\b$esc\\.$mEsc\\s*\\(').hasMatch(stripped)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _buildPermissiveStubClass({
+    required String source,
+    required String className,
+    required Set<String> members,
+    required String errorLog,
+    required String Function() nextDurationLiteral,
+  }) {
+    final stripped = _stripStringsAndComments(source);
+    final esc = RegExp.escape(className);
+
+    // Detect max generic type parameter arity (`Foo<A, B>`).
+    var maxTypeArgs = 0;
+    for (final m in RegExp('\\b$esc\\s*<([^;{}()]+)>').allMatches(stripped)) {
+      final arity = _countTopLevelCommas(m.group(1)!) + 1;
+      if (arity > maxTypeArgs) maxTypeArgs = arity;
+    }
+    final typeParams = maxTypeArgs == 0
+        ? ''
+        : '<${[for (var i = 0; i < maxTypeArgs; i++) 'T$i'].join(', ')}>';
+
+    // Inspect default constructor call sites `ClassName(...)` for named args.
+    final defaultCtor = _inspectConstructorCalls(stripped, className, null);
+    final usedAsMixin = RegExp(
+      '\\bwith\\s+[^{;]*\\b$esc\\b',
+    ).hasMatch(stripped);
+
+    // Partition observed `ClassName.member` usages into named constructors vs
+    // static fields/methods.
+    final namedCtors = <String, _CtorCallShape>{};
+    final staticFields = <String>[];
+    final staticMethods = <String>[];
+
+    for (final member in members) {
+      if (!_validDartIdent.hasMatch(member) || _dartKeywords.contains(member)) {
+        continue;
+      }
+      final mEsc = RegExp.escape(member);
+      final isConstNamedCtor = RegExp(
+        '\\b(?:const|new)\\s+$esc(?:<[^>]+>)?\\.$mEsc\\s*\\(',
+      ).hasMatch(stripped);
+      final isCtorError =
+          errorLog.contains("constructor '$className.$member'") ||
+          errorLog.contains("constructor named '$member'");
+      final isInvoked = RegExp('\\b$esc\\.$mEsc\\s*\\(').hasMatch(stripped);
+
+      if (isConstNamedCtor || isCtorError) {
+        namedCtors[member] = _inspectConstructorCalls(
+          stripped,
+          className,
+          member,
+        );
+      } else if (isInvoked) {
+        final callShape = _inspectConstructorCalls(stripped, className, member);
+        final returnsIterable = RegExp(
+          '(?:\\.\\.\\.|\\bin\\s+)$esc\\.$mEsc\\s*\\(',
+        ).hasMatch(stripped);
+        final params = _formatParamList(callShape, defaultOptionalCount: 4);
+        if (returnsIterable) {
+          staticMethods.add(
+            '  static List<Never> $member($params) => const <Never>[];',
+          );
+        } else {
+          staticMethods.add('  static dynamic $member($params) => null;');
+        }
+      } else if (RegExp(
+        '\\bduration\\s*:\\s*$esc\\.$mEsc\\b',
+      ).hasMatch(stripped)) {
+        staticFields.add(
+          '  static const Duration $member = ${nextDurationLiteral()};',
+        );
+      } else if (RegExp('\\bname\\s*:\\s*$esc\\.$mEsc\\b').hasMatch(stripped)) {
+        staticFields.add("  static const String $member = '$member';");
+      } else if (RegExp(
+        '(?:\\.\\.\\.|\\bin\\s+)$esc\\.$mEsc\\b',
+      ).hasMatch(stripped)) {
+        staticFields.add('  static const List<Never> $member = <Never>[];');
+      } else {
+        staticFields.add('  static const $className $member = $className();');
+      }
+    }
+
+    final buf = StringBuffer();
+    if (usedAsMixin &&
+        defaultCtor.namedParams.isEmpty &&
+        defaultCtor.maxPositional == 0 &&
+        namedCtors.isEmpty) {
+      buf
+        ..writeln('mixin class $className$typeParams {')
+        ..writeln('  const $className();');
+    } else {
+      buf.writeln('class $className$typeParams {');
+      final ctorParams = _formatParamList(defaultCtor, defaultOptionalCount: 6);
+      buf.writeln('  const $className($ctorParams);');
+      for (final MapEntry(key: ctorName, value: shape) in namedCtors.entries) {
+        final params = _formatParamList(shape, defaultOptionalCount: 6);
+        buf.writeln('  const $className.$ctorName($params);');
+      }
+    }
+    for (final field in staticFields) {
+      buf.writeln(field);
+    }
+    for (final method in staticMethods) {
+      buf.writeln(method);
+    }
+    buf
+      ..writeln('  @override')
+      ..writeln('  dynamic noSuchMethod(Invocation invocation) => null;')
+      ..writeln('}');
+    return '$buf'.trimRight();
+  }
+
+  String? _buildValueOrFunctionStub({
+    required String source,
+    required String name,
+    required String? expectedType,
+    required String Function() nextDurationLiteral,
+  }) {
+    if (!_validDartIdent.hasMatch(name) || _dartKeywords.contains(name)) {
+      return null;
+    }
+    final stripped = _stripStringsAndComments(source);
+
+    if (_isDurationIdentifier(stripped, name) || expectedType == 'Duration') {
+      return 'const Duration $name = ${nextDurationLiteral()};';
+    }
+    if (_isNameIdentifier(stripped, name) || expectedType == 'String') {
+      return "const String $name = '$name';";
+    }
+    if (_isInvokedIdentifier(stripped, name)) {
+      final callShape = _inspectFunctionCalls(stripped, name);
+      final params = _formatParamList(callShape, defaultOptionalCount: 4);
+      final expectsIterable =
+          _isIterableContext(stripped, name) ||
+          (expectedType != null &&
+              (expectedType.startsWith('Iterable') ||
+                  expectedType.startsWith('List')));
+      if (expectsIterable) {
+        return 'List<Never> $name($params) => const <Never>[];';
+      }
+      if (expectedType == 'Duration') {
+        return 'Duration $name($params) => const ${nextDurationLiteral()};';
+      }
+      if (expectedType == 'String') {
+        return "String $name($params) => '$name';";
+      }
+      if (expectedType == 'bool') {
+        return 'bool $name($params) => false;';
+      }
+      if (expectedType == 'int') {
+        return 'int $name($params) => 0;';
+      }
+      return 'dynamic $name($params) => null;';
+    }
+    if (_isIterableContext(stripped, name) ||
+        (expectedType != null &&
+            (expectedType.startsWith('Iterable') ||
+                expectedType.startsWith('List')))) {
+      return 'const List<Never> $name = <Never>[];';
+    }
+    if (expectedType != null && expectedType.startsWith('Set')) {
+      return 'const Set<Never> $name = <Never>{};';
+    }
+    if (expectedType != null && expectedType.startsWith('Map')) {
+      return 'const Map<Never, Never> $name = <Never, Never>{};';
+    }
+    if (expectedType == 'int') {
+      return 'const int $name = 0;';
+    }
+    if (expectedType == 'double' || expectedType == 'num') {
+      return 'const double $name = 0.0;';
+    }
+    if (expectedType == 'bool') {
+      return 'const bool $name = false;';
+    }
+    return 'const dynamic $name = null;';
+  }
+
+  _CtorCallShape _inspectConstructorCalls(
+    String strippedSource,
+    String className,
+    String? namedCtor,
+  ) {
+    final esc = RegExp.escape(className);
+    final pattern = namedCtor == null
+        ? RegExp('\\b$esc\\s*(?:<[^>]+>\\s*)?\\(')
+        : RegExp(
+            '\\b$esc\\s*(?:<[^>]+>\\s*)?\\.${RegExp.escape(namedCtor)}\\s*\\(',
+          );
+    return _collectCallShapes(strippedSource, pattern);
+  }
+
+  _CtorCallShape _inspectFunctionCalls(String strippedSource, String fnName) {
+    final pattern = RegExp('(?<!\\.)\\b${RegExp.escape(fnName)}\\s*\\(');
+    return _collectCallShapes(strippedSource, pattern);
+  }
+
+  _CtorCallShape _collectCallShapes(String strippedSource, RegExp pattern) {
+    var maxPositional = 0;
+    final namedParams = <String>{};
+    for (final m in pattern.allMatches(strippedSource)) {
+      final openParen = m.end - 1;
+      final closeParen = _findMatchingDelimiter(
+        strippedSource,
+        openParen,
+        '(',
+        ')',
+      );
+      if (closeParen == -1) continue;
+      final argsText = strippedSource
+          .substring(openParen + 1, closeParen)
+          .trim();
+      if (argsText.isEmpty) continue;
+      final tokens = _tokenizeDart(argsText);
+      var posCount = 0;
+      var i = 0;
+      while (i < tokens.length) {
+        final segStart = i;
+        while (i < tokens.length &&
+            !(tokens[i].depth == 0 && tokens[i].text == ',')) {
+          i++;
+        }
+        if (segStart < i) {
+          if (segStart + 1 < i &&
+              tokens[segStart].depth == 0 &&
+              tokens[segStart + 1].depth == 0 &&
+              tokens[segStart + 1].text == ':' &&
+              _validDartIdent.hasMatch(tokens[segStart].text)) {
+            namedParams.add(tokens[segStart].text);
+          } else {
+            posCount++;
+          }
+        }
+        i++; // skip comma
+      }
+      if (posCount > maxPositional) maxPositional = posCount;
+    }
+    return _CtorCallShape(
+      maxPositional: maxPositional,
+      namedParams: namedParams,
+    );
+  }
+
+  String _formatParamList(
+    _CtorCallShape shape, {
+    required int defaultOptionalCount,
+  }) {
+    if (shape.namedParams.isEmpty) {
+      final count = shape.maxPositional > defaultOptionalCount
+          ? shape.maxPositional
+          : defaultOptionalCount;
+      final params = [for (var i = 0; i < count; i++) 'dynamic _'];
+      return '[${params.join(', ')}]';
+    }
+    final parts = <String>[
+      for (var i = 0; i < shape.maxPositional; i++) 'dynamic _',
+      '{${[for (final n in shape.namedParams) 'dynamic $n'].join(', ')}}',
+    ];
+    return parts.join(', ');
+  }
+
+  int _countTopLevelCommas(String text) {
+    var count = 0;
+    var angle = 0;
+    for (var i = 0; i < text.length; i++) {
+      final ch = text[i];
+      if (ch == '<') angle++;
+      if (ch == '>' && angle > 0) angle--;
+      if (ch == ',' && angle == 0) count++;
+    }
+    return count;
+  }
+
+  Map<String, String> _extractExpectedTypeHints(String errorLog) {
+    final hints = <String, String>{};
+    // Match patterns like:
+    //   The argument type 'Null' can't be assigned to the parameter type 'Duration'
+    // paired with identifier context when available.
+    final pattern = RegExp(
+      r"The argument type '[^']+' can't be assigned to the parameter type '([^']+)'",
+    );
+    for (final m in pattern.allMatches(errorLog)) {
+      final expected = m.group(1)!;
+      hints['__last_expected__'] = expected;
+    }
+    return hints;
+  }
+
+  Set<String> _extractStubbedValueNames(String prevStubsText) {
+    if (prevStubsText.isEmpty) return const {};
+    final names = <String>{};
+    for (final m in RegExp(
+      r'^(?:const\s+)?(?:Duration|String|int|double|bool|dynamic|List<Never>|Set<Never>|Map<Never,\s*Never>)\s+([A-Za-z_]\w*)\b',
+      multiLine: true,
+    ).allMatches(prevStubsText)) {
+      names.add(m.group(1)!);
+    }
+    return names;
   }
 
   Map<String, Set<String>> _collectUndeclaredBlueprintEnums({
@@ -383,9 +1440,10 @@ final class DartBlueprintPreprocessor {
   String _formatSameLibraryStubs({
     required Map<String, Set<String>> enums,
     required Map<String, String> constDecls,
+    required Map<String, String> classDecls,
     required String headerComment,
   }) {
-    if (enums.isEmpty && constDecls.isEmpty) return '';
+    if (enums.isEmpty && constDecls.isEmpty && classDecls.isEmpty) return '';
     final buf = StringBuffer()..writeln(headerComment);
     for (final MapEntry(:key, :value) in enums.entries) {
       final validMembers = [
@@ -394,6 +1452,9 @@ final class DartBlueprintPreprocessor {
       ];
       if (validMembers.isEmpty) validMembers.add('value');
       buf.writeln('enum $key { ${validMembers.join(', ')} }');
+    }
+    for (final decl in classDecls.values) {
+      buf.writeln(decl);
     }
     for (final decl in constDecls.values) {
       buf.writeln(decl);
@@ -552,8 +1613,65 @@ final class DartBlueprintPreprocessor {
     return '$buf';
   }
 
+  String _stripThisAndSuperReceivers(String code, {String? hostClassName}) {
+    final prefixPattern = hostClassName == null
+        ? _thisOrSuperPrefix
+        : RegExp('(?:this|super|${RegExp.escape(hostClassName)})\\.');
+    final buf = StringBuffer();
+    var i = 0;
+    final n = code.length;
+    while (i < n) {
+      final ch = code[i];
+      if (ch == '/' && i + 1 < n && code[i + 1] == '/') {
+        final start = i;
+        i += 2;
+        while (i < n && code[i] != '\n') {
+          i++;
+        }
+        buf.write(code.substring(start, i));
+        continue;
+      }
+      if (ch == '/' && i + 1 < n && code[i + 1] == '*') {
+        final start = i;
+        i += 2;
+        while (i + 1 < n && !(code[i] == '*' && code[i + 1] == '/')) {
+          i++;
+        }
+        i = i + 2 <= n ? i + 2 : n;
+        buf.write(code.substring(start, i));
+        continue;
+      }
+      if (ch == 'r' &&
+          i + 1 < n &&
+          (code[i + 1] == "'" || code[i + 1] == '"')) {
+        final end = _skipString(code, i + 1, isRaw: true);
+        buf.write(code.substring(i, end));
+        i = end;
+        continue;
+      }
+      if (ch == "'" || ch == '"') {
+        final end = _skipString(code, i, isRaw: false);
+        buf.write(code.substring(i, end));
+        i = end;
+        continue;
+      }
+      final prevOk =
+          i == 0 || (code[i - 1] != '.' && !_isIdentPart(code[i - 1]));
+      if (prevOk) {
+        final match = prefixPattern.matchAsPrefix(code, i);
+        if (match != null && match.end < n && _isIdentStart(code[match.end])) {
+          i = match.end;
+          continue;
+        }
+      }
+      buf.write(ch);
+      i++;
+    }
+    return '$buf';
+  }
+
   // ---------------------------------------------------------------------------
-  // Directives & blueprint resolution
+  // Directives & top-level / class-member declaration scanning
   // ---------------------------------------------------------------------------
 
   (List<String>, String) _stripAndNormalizeDirectives(String source) {
@@ -611,64 +1729,509 @@ final class DartBlueprintPreprocessor {
     return false;
   }
 
-  String _buildResolvableLibraryBody(String code) {
-    final trimmed = code.trim();
+  List<_TopDecl> _parseTopLevelDeclarations(String code) {
+    final tokens = _tokenizeDart(code);
+    final decls = <_TopDecl>[];
+    var i = 0;
 
-    // Case 1: Bare `MachineBlueprint` / `PortMachineBlueprint` expression.
-    if (RegExp(
-      r'^(?:const\s+)?(?:Port)?MachineBlueprint\b',
-    ).hasMatch(trimmed)) {
-      final expr = trimmed.endsWith(';')
-          ? trimmed.substring(0, trimmed.length - 1).trim()
-          : trimmed;
-      return '''
-MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $expr;
-''';
+    while (i < tokens.length) {
+      if (tokens[i].depth != 0) {
+        i++;
+        continue;
+      }
+      final declStartOffset = tokens[i].start;
+      final k = _skipAnnotations(tokens, i);
+      if (k >= tokens.length) break;
+
+      // Consume leading declaration modifiers (`abstract`, `base`, `final`,
+      // `interface`, `sealed`, `mixin`, `external`, `late`, `const`, `covariant`).
+      var keywordIdx = k;
+      while (keywordIdx < tokens.length &&
+          tokens[keywordIdx].depth == 0 &&
+          _classModifierWords.contains(tokens[keywordIdx].text)) {
+        // `mixin` followed by an identifier (not `class`) IS the `mixin` decl.
+        if (tokens[keywordIdx].text == 'mixin' &&
+            keywordIdx + 1 < tokens.length &&
+            tokens[keywordIdx + 1].text != 'class') {
+          break;
+        }
+        // `final` / `const` not followed by `class` / `mixin` starts a var/const.
+        if ((tokens[keywordIdx].text == 'final' ||
+                tokens[keywordIdx].text == 'const') &&
+            (keywordIdx + 1 >= tokens.length ||
+                !_classKeywordAfterFinal.contains(
+                  tokens[keywordIdx + 1].text,
+                ))) {
+          break;
+        }
+        keywordIdx++;
+      }
+
+      if (keywordIdx >= tokens.length) break;
+      final kw = tokens[keywordIdx].text;
+
+      if (kw == 'enum' || kw == 'class' || kw == 'mixin' || kw == 'extension') {
+        final kind = kw == 'enum'
+            ? _TopDeclKind.enumDecl
+            : _TopDeclKind.classLike;
+        String? name;
+        var scan = keywordIdx + 1;
+        if (kw == 'extension' &&
+            scan < tokens.length &&
+            tokens[scan].text == 'type') {
+          scan++;
+          if (scan < tokens.length && tokens[scan].text == 'const') scan++;
+        }
+        if (scan < tokens.length &&
+            _validDartIdent.hasMatch(tokens[scan].text) &&
+            tokens[scan].text != 'on') {
+          name = tokens[scan].text;
+        }
+
+        // Advance to `{ ... }` or `;` (for `class Foo = A with B;`).
+        var j = keywordIdx + 1;
+        int? bodyOpen;
+        int? bodyClose;
+        while (j < tokens.length) {
+          if (tokens[j].depth == 0 && tokens[j].text == ';') {
+            final endOffset = tokens[j].end;
+            decls.add(
+              _TopDecl(
+                kind: kind,
+                name: name,
+                start: declStartOffset,
+                end: endOffset,
+                text: code.substring(declStartOffset, endOffset).trim(),
+              ),
+            );
+            i = j + 1;
+            break;
+          }
+          if (tokens[j].depth == 0 && tokens[j].text == '{') {
+            bodyOpen = tokens[j].start;
+            bodyClose = _findMatchingDelimiter(code, bodyOpen, '{', '}');
+            final endOffset = bodyClose == -1 ? code.length : bodyClose + 1;
+            decls.add(
+              _TopDecl(
+                kind: kind,
+                name: name,
+                start: declStartOffset,
+                end: endOffset,
+                text: code.substring(declStartOffset, endOffset).trim(),
+                bodyOpen: bodyOpen,
+                bodyClose: bodyClose == -1 ? null : bodyClose,
+              ),
+            );
+            i = _tokenIndexAfterOffset(tokens, j, endOffset);
+            break;
+          }
+          j++;
+        }
+        if (j >= tokens.length) break;
+        continue;
+      }
+
+      if (kw == 'typedef') {
+        final name = keywordIdx + 1 < tokens.length
+            ? tokens[keywordIdx + 1].text
+            : null;
+        var j = keywordIdx + 1;
+        while (j < tokens.length &&
+            !(tokens[j].depth == 0 && tokens[j].text == ';')) {
+          j++;
+        }
+        final endOffset = j < tokens.length ? tokens[j].end : code.length;
+        decls.add(
+          _TopDecl(
+            kind: _TopDeclKind.typedefDecl,
+            name: name,
+            start: declStartOffset,
+            end: endOffset,
+            text: code.substring(declStartOffset, endOffset).trim(),
+          ),
+        );
+        i = j + 1;
+        continue;
+      }
+
+      // Top-level function, getter, setter, or variable declaration.
+      var j = k;
+      var sawEqualsOrArrow = false;
+      int endOffset = code.length;
+      while (j < tokens.length) {
+        final t = tokens[j];
+        if (t.depth == 0) {
+          if (t.text == '=' || t.text == '=>') {
+            sawEqualsOrArrow = true;
+          } else if (t.text == ';') {
+            endOffset = t.end;
+            j++;
+            break;
+          } else if (t.text == '{' && !sawEqualsOrArrow) {
+            final closeBrace = _findMatchingDelimiter(code, t.start, '{', '}');
+            endOffset = closeBrace == -1 ? code.length : closeBrace + 1;
+            j = _tokenIndexAfterOffset(tokens, j, endOffset);
+            break;
+          }
+        }
+        j++;
+      }
+      final declText = code.substring(declStartOffset, endOffset).trim();
+      decls.add(
+        _TopDecl(
+          kind: _TopDeclKind.callableOrVar,
+          name: _extractCallableOrVarName(declText),
+          start: declStartOffset,
+          end: endOffset,
+          text: declText,
+        ),
+      );
+      i = j;
     }
 
-    // Case 2: Top-level zero-arg (or optional-only) factory function returning
-    // `MachineBlueprint` or `PortMachineBlueprint`.
-    final topLevelFactory = _findTopLevelBlueprintFactory(trimmed);
-    if (topLevelFactory != null) {
-      return '''
-$trimmed
-
-MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $topLevelFactory();
-''';
-    }
-
-    // Case 3: Top-level variable or getter holding/returning a blueprint.
-    final topLevelVar = _findTopLevelBlueprintVarOrGetter(trimmed);
-    if (topLevelVar != null) {
-      return '''
-$trimmed
-
-MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $topLevelVar;
-''';
-    }
-
-    // Case 4: Blueprint constructed inside `main()` or a class method (e.g.
-    // `example/export_yaml.dart` or `example/border_points.dart`). Hoist the
-    // constructor expression while preserving top-level enum/typedef/const
-    // declarations and dropping side-effecting `main()`.
-    final expr = _extractBlueprintConstructorCall(trimmed);
-    if (expr != null) {
-      final withoutMain = _removeMainFunction(trimmed);
-      return '''
-$withoutMain
-
-MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $expr;
-''';
-    }
-
-    // Fallback: emit code as-is so the Dart compiler surfaces exact errors.
-    return '''
-$trimmed
-
-MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
-    throw StateError('No MachineBlueprint declaration found.');
-''';
+    return decls;
   }
+
+  List<_ClassMember> _parseClassMembers(String classBody, {String? className}) {
+    final tokens = _tokenizeDart(classBody);
+    final members = <_ClassMember>[];
+    var i = 0;
+
+    while (i < tokens.length) {
+      if (tokens[i].depth != 0) {
+        i++;
+        continue;
+      }
+      final startOffset = tokens[i].start;
+      final k = _skipAnnotations(tokens, i);
+      if (k >= tokens.length) break;
+
+      // Detect constructor (`[const] [factory] ClassName(.named)?(...)`).
+      var head = k;
+      while (head < tokens.length &&
+          tokens[head].depth == 0 &&
+          (tokens[head].text == 'const' ||
+              tokens[head].text == 'factory' ||
+              tokens[head].text == 'external')) {
+        head++;
+      }
+      final isConstructor =
+          className != null &&
+          head < tokens.length &&
+          tokens[head].text == className &&
+          head + 1 < tokens.length &&
+          (tokens[head + 1].text == '(' ||
+              (tokens[head + 1].text == '.' &&
+                  head + 3 < tokens.length &&
+                  tokens[head + 3].text == '('));
+
+      var j = k;
+      var sawEqualsOrArrow = false;
+      var sawParen = false;
+      var endOffset = classBody.length;
+      while (j < tokens.length) {
+        final t = tokens[j];
+        if (t.depth == 0) {
+          if (t.text == '(') {
+            sawParen = true;
+          } else if (t.text == '=>') {
+            sawEqualsOrArrow = true;
+          } else if (t.text == '=' && !isConstructor) {
+            sawEqualsOrArrow = true;
+          } else if (t.text == ';') {
+            endOffset = t.end;
+            j++;
+            break;
+          } else if (t.text == '{' && (isConstructor || !sawEqualsOrArrow)) {
+            final closeBrace = _findMatchingDelimiter(
+              classBody,
+              t.start,
+              '{',
+              '}',
+            );
+            endOffset = closeBrace == -1 ? classBody.length : closeBrace + 1;
+            j = _tokenIndexAfterOffset(tokens, j, endOffset);
+            break;
+          }
+        }
+        j++;
+      }
+
+      final text = classBody.substring(startOffset, endOffset).trim();
+      if (text.isNotEmpty) {
+        members.add(
+          _classifyClassMember(
+            text,
+            isConstructor: isConstructor,
+            sawParenAtTop: sawParen,
+          ),
+        );
+      }
+      i = j;
+    }
+
+    return members;
+  }
+
+  _ClassMember _classifyClassMember(
+    String text, {
+    required bool isConstructor,
+    required bool sawParenAtTop,
+  }) {
+    if (isConstructor) {
+      return _ClassMember(
+        name: null,
+        text: text,
+        isConstructor: true,
+        isField: false,
+        isGetter: false,
+        isMethod: false,
+        hasInitializer: false,
+      );
+    }
+
+    final noAnn = _stripLeadingAnnotations(text);
+    final tokens = _tokenizeDart(noAnn);
+
+    // Check getter / setter (`[static] [Type] get name ...`).
+    for (var i = 0; i + 1 < tokens.length; i++) {
+      if (tokens[i].depth != 0) continue;
+      if (tokens[i].text == '=>' ||
+          tokens[i].text == '{' ||
+          tokens[i].text == '=') {
+        break;
+      }
+      if (tokens[i].text == 'get' &&
+          _validDartIdent.hasMatch(tokens[i + 1].text)) {
+        return _ClassMember(
+          name: tokens[i + 1].text,
+          text: text,
+          isConstructor: false,
+          isField: false,
+          isGetter: true,
+          isMethod: false,
+          hasInitializer: false,
+        );
+      }
+      if (tokens[i].text == 'set' &&
+          _validDartIdent.hasMatch(tokens[i + 1].text)) {
+        return _ClassMember(
+          name: null,
+          text: text,
+          isConstructor: false,
+          isField: false,
+          isGetter: false,
+          isMethod: false,
+          hasInitializer: false,
+        );
+      }
+    }
+
+    // Check method (`<name>(...)` before any `=` at depth 0).
+    var hasEqBeforeParen = false;
+    var parenIdx = -1;
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].depth != 0) continue;
+      if (tokens[i].text == '=') {
+        hasEqBeforeParen = true;
+        break;
+      }
+      if (tokens[i].text == '(') {
+        parenIdx = i;
+        break;
+      }
+    }
+    if (sawParenAtTop && parenIdx > 0 && !hasEqBeforeParen) {
+      var nameIdx = parenIdx - 1;
+      if (tokens[nameIdx].text == '>') {
+        // Generic method `foo<T>(...)`
+        var angle = 0;
+        while (nameIdx >= 0) {
+          if (tokens[nameIdx].text == '>') angle++;
+          if (tokens[nameIdx].text == '<') {
+            angle--;
+            if (angle == 0) {
+              nameIdx--;
+              break;
+            }
+          }
+          nameIdx--;
+        }
+      }
+      final name =
+          nameIdx >= 0 && _validDartIdent.hasMatch(tokens[nameIdx].text)
+          ? tokens[nameIdx].text
+          : null;
+      return _ClassMember(
+        name: name,
+        text: text,
+        isConstructor: false,
+        isField: false,
+        isGetter: false,
+        isMethod: true,
+        hasInitializer: false,
+      );
+    }
+
+    // Field declaration (`[static] [late] [final|const|var] [Type] name [= init];`).
+    final eqIdx = _findTopLevelEquals(noAnn);
+    final header =
+        (eqIdx == -1
+                ? (noAnn.endsWith(';')
+                      ? noAnn.substring(0, noAnn.length - 1)
+                      : noAnn)
+                : noAnn.substring(0, eqIdx))
+            .trim();
+    final headerTokens = _tokenizeDart(header);
+    final name =
+        headerTokens.isNotEmpty &&
+            _validDartIdent.hasMatch(headerTokens.last.text)
+        ? headerTokens.last.text
+        : null;
+    String? typeText;
+    if (headerTokens.length >= 2) {
+      var typeStart = 0;
+      while (typeStart < headerTokens.length - 1 &&
+          _fieldModifierWords.contains(headerTokens[typeStart].text)) {
+        typeStart++;
+      }
+      if (typeStart < headerTokens.length - 1) {
+        typeText = header
+            .substring(
+              headerTokens[typeStart].start,
+              headerTokens[headerTokens.length - 2].end,
+            )
+            .trim();
+      }
+    }
+
+    return _ClassMember(
+      name: name,
+      text: text,
+      isConstructor: false,
+      isField: true,
+      isGetter: false,
+      isMethod: false,
+      hasInitializer: eqIdx != -1,
+      typeText: typeText,
+    );
+  }
+
+  int _skipAnnotations(List<_DartTok> tokens, int start) {
+    var i = start;
+    while (i < tokens.length && tokens[i].depth == 0 && tokens[i].text == '@') {
+      i++;
+      while (i < tokens.length &&
+          tokens[i].depth == 0 &&
+          (_validDartIdent.hasMatch(tokens[i].text) || tokens[i].text == '.')) {
+        i++;
+      }
+      if (i < tokens.length && tokens[i].depth == 0 && tokens[i].text == '(') {
+        final targetDepth = tokens[i].depth;
+        i++;
+        while (i < tokens.length &&
+            !(tokens[i].depth == targetDepth && tokens[i].text == ')')) {
+          i++;
+        }
+        if (i < tokens.length) i++;
+      }
+    }
+    return i;
+  }
+
+  int _tokenIndexAfterOffset(List<_DartTok> tokens, int startIdx, int offset) {
+    var j = startIdx;
+    while (j < tokens.length && tokens[j].start < offset) {
+      j++;
+    }
+    return j;
+  }
+
+  String _stripLeadingAnnotations(String text) {
+    final tokens = _tokenizeDart(text);
+    final idx = _skipAnnotations(tokens, 0);
+    if (idx >= tokens.length) return text;
+    return text.substring(tokens[idx].start).trim();
+  }
+
+  String _stripMemberModifiers(String text) {
+    var cleaned = _stripLeadingAnnotations(text);
+    while (true) {
+      final match = RegExp(
+        r'^(?:static|late|covariant|external)\s+',
+      ).firstMatch(cleaned);
+      if (match == null) break;
+      cleaned = cleaned.substring(match.end).trimLeft();
+    }
+    return cleaned;
+  }
+
+  int _findTopLevelEquals(String text) {
+    final tokens = _tokenizeDart(text);
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].depth == 0 && tokens[i].text == '=') {
+        return tokens[i].start;
+      }
+    }
+    return -1;
+  }
+
+  String? _extractCallableOrVarName(String declText) {
+    final noAnn = _stripLeadingAnnotations(declText);
+    final tokens = _tokenizeDart(noAnn);
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].depth != 0) continue;
+      if (tokens[i].text == 'get' && i + 1 < tokens.length) {
+        return tokens[i + 1].text;
+      }
+      if (tokens[i].text == '=' && i > 0) {
+        return _validDartIdent.hasMatch(tokens[i - 1].text)
+            ? tokens[i - 1].text
+            : null;
+      }
+      if (tokens[i].text == '(' && i > 0) {
+        var nameIdx = i - 1;
+        if (tokens[nameIdx].text == '>') {
+          var angle = 0;
+          while (nameIdx >= 0) {
+            if (tokens[nameIdx].text == '>') angle++;
+            if (tokens[nameIdx].text == '<') {
+              angle--;
+              if (angle == 0) {
+                nameIdx--;
+                break;
+              }
+            }
+            nameIdx--;
+          }
+        }
+        return nameIdx >= 0 && _validDartIdent.hasMatch(tokens[nameIdx].text)
+            ? tokens[nameIdx].text
+            : null;
+      }
+    }
+    return null;
+  }
+
+  Set<String> _collectReferencedIdentifiers(String code) {
+    final stripped = _stripStringsAndComments(code);
+    final tokens = _tokenizeDart(stripped);
+    final result = <String>{};
+    for (var i = 0; i < tokens.length; i++) {
+      final t = tokens[i].text;
+      if (!_validDartIdent.hasMatch(t) || _dartKeywords.contains(t)) continue;
+      // Skip member names right after `.` (dot-shorthands or property names).
+      if (i > 0 && tokens[i - 1].text == '.') continue;
+      // Skip named argument labels `foo:`.
+      if (i + 1 < tokens.length && tokens[i + 1].text == ':') continue;
+      result.add(t);
+    }
+    return result;
+  }
+
+  bool _containsBlueprintCtor(String text) => RegExp(
+    r'\b(?:Port)?MachineBlueprint\b',
+  ).hasMatch(_stripStringsAndComments(text));
 
   String? _findTopLevelBlueprintFactory(String code) {
     final tokens = _tokenizeDart(code);
@@ -999,29 +2562,33 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     return result;
   }
 
+  Set<String> _findDeclaredEnums(String code) {
+    final result = <String>{};
+    for (final m in RegExp(r'\benum\s+([A-Za-z_]\w*)').allMatches(code)) {
+      result.add(m.group(1)!);
+    }
+    return result;
+  }
+
   ({String? state, String? event, String? entry, String? exit})
   _extractBlueprintTypeArgs(String code) {
-    final portMatch = RegExp(
+    final portPattern = RegExp(
       r'\bPortMachineBlueprint\s*<\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*>',
-    ).firstMatch(code);
-    if (portMatch != null) {
-      return (
-        state: portMatch.group(1),
-        event: portMatch.group(2),
-        entry: portMatch.group(3),
-        exit: portMatch.group(4),
-      );
+    );
+    for (final m in portPattern.allMatches(code)) {
+      final s = m.group(1)!;
+      final e = m.group(2)!;
+      if (s == 'dynamic' && e == 'dynamic') continue;
+      return (state: s, event: e, entry: m.group(3), exit: m.group(4));
     }
-    final stdMatch = RegExp(
+    final stdPattern = RegExp(
       r'\bMachineBlueprint\s*<\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*>',
-    ).firstMatch(code);
-    if (stdMatch != null) {
-      return (
-        state: stdMatch.group(1),
-        event: stdMatch.group(2),
-        entry: null,
-        exit: null,
-      );
+    );
+    for (final m in stdPattern.allMatches(code)) {
+      final s = m.group(1)!;
+      final e = m.group(2)!;
+      if (s == 'dynamic' && e == 'dynamic') continue;
+      return (state: s, event: e, entry: null, exit: null);
     }
     return (state: null, event: null, entry: null, exit: null);
   }
@@ -1043,6 +2610,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       RegExp(r"The getter '([A-Za-z_]\w*)' isn't defined"),
       RegExp(r"The method '([A-Za-z_]\w*)' isn't defined"),
       RegExp(r"Non-type '([A-Za-z_]\w*)'"),
+      RegExp(r"Creation of non-class '([A-Za-z_]\w*)'"),
     ];
     for (final pattern in patterns) {
       for (final m in pattern.allMatches(errorLog)) {
@@ -1057,15 +2625,25 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     final patterns = [
       RegExp(r"Member not found: '([A-Za-z_]\w*)\.([A-Za-z_]\w*)'"),
       RegExp(
-        r"The getter '([A-Za-z_]\w*)' isn't defined for the type '([A-Za-z_]\w*)'",
+        r"The getter '([A-Za-z_]\w*)' isn't defined for the (?:type|class) '([A-Za-z_]\w*)'",
+      ),
+      RegExp(
+        r"The method '([A-Za-z_]\w*)' isn't defined for the (?:type|class) '([A-Za-z_]\w*)'",
       ),
       RegExp(r"There's no constant named '([A-Za-z_]\w*)' in '([A-Za-z_]\w*)'"),
+      RegExp(
+        r"The class '([A-Za-z_]\w*)' doesn't have a constructor named '([A-Za-z_]\w*)'",
+      ),
+      RegExp(
+        r"The static getter '([A-Za-z_]\w*)' isn't defined for the context type '([A-Za-z_]\w*)'",
+      ),
     ];
     for (var idx = 0; idx < patterns.length; idx++) {
       for (final m in patterns[idx].allMatches(errorLog)) {
-        final enumName = idx == 0 ? m.group(1)! : m.group(2)!;
-        final memberName = idx == 0 ? m.group(2)! : m.group(1)!;
-        (result[enumName] ??= <String>{}).add(memberName);
+        final typeFirst = idx == 0 || idx == 4;
+        final typeName = typeFirst ? m.group(1)! : m.group(2)!;
+        final memberName = typeFirst ? m.group(2)! : m.group(1)!;
+        (result[typeName] ??= <String>{}).add(memberName);
       }
     }
     return result;
@@ -1194,15 +2772,78 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       RegExp('\\bname\\s*:\\s*${RegExp.escape(name)}\\b').hasMatch(code);
 
   bool _isInvokedIdentifier(String code, String name) =>
-      RegExp('\\b${RegExp.escape(name)}\\s*\\(').hasMatch(code);
+      RegExp('(?<!\\.)\\b${RegExp.escape(name)}\\s*\\(').hasMatch(code);
 
-  bool _looksLikeTypeName(String name) =>
-      name.isNotEmpty && name.codeUnitAt(0) >= 65 && name.codeUnitAt(0) <= 90;
+  bool _isIterableContext(String code, String name) {
+    final esc = RegExp.escape(name);
+    return RegExp('(?:\\.\\.\\.|\\bin\\s+)$esc\\b').hasMatch(code);
+  }
+
+  bool _looksLikeTypeName(String name) {
+    final stripped = name.startsWith('_') ? name.substring(1) : name;
+    return stripped.isNotEmpty &&
+        stripped.codeUnitAt(0) >= 65 &&
+        stripped.codeUnitAt(0) <= 90;
+  }
 }
 
 // -----------------------------------------------------------------------------
-// Lightweight Dart lexical scanner
+// Internal declaration models & lightweight Dart lexical scanner
 // -----------------------------------------------------------------------------
+
+enum _TopDeclKind { enumDecl, classLike, typedefDecl, callableOrVar }
+
+final class _TopDecl {
+  final _TopDeclKind kind;
+  final String? name;
+  final int start;
+  final int end;
+  final String text;
+  final int? bodyOpen;
+  final int? bodyClose;
+
+  const _TopDecl({
+    required this.kind,
+    required this.name,
+    required this.start,
+    required this.end,
+    required this.text,
+    this.bodyOpen,
+    this.bodyClose,
+  });
+}
+
+final class _ClassMember {
+  final String? name;
+  final String text;
+  final bool isConstructor;
+  final bool isField;
+  final bool isGetter;
+  final bool isMethod;
+  final bool hasInitializer;
+  final String? typeText;
+
+  const _ClassMember({
+    required this.name,
+    required this.text,
+    required this.isConstructor,
+    required this.isField,
+    required this.isGetter,
+    required this.isMethod,
+    required this.hasInitializer,
+    this.typeText,
+  });
+}
+
+final class _CtorCallShape {
+  final int maxPositional;
+  final Set<String> namedParams;
+
+  const _CtorCallShape({
+    required this.maxPositional,
+    required this.namedParams,
+  });
+}
 
 final class _DartTok {
   final String text;
@@ -1479,6 +3120,30 @@ final _wrapperReceiverPrefix = RegExp(
   r'(?:(?:hooks|customHooks|_hooks|context|ctx|this)\.)+',
 );
 
+final _thisOrSuperPrefix = RegExp(r'(?:this|super)\.');
+
+const _classModifierWords = {
+  'abstract',
+  'base',
+  'final',
+  'interface',
+  'sealed',
+  'mixin',
+  'const',
+};
+
+const _classKeywordAfterFinal = {'class', 'mixin', 'interface', 'base'};
+
+const _fieldModifierWords = {
+  'static',
+  'late',
+  'final',
+  'const',
+  'var',
+  'covariant',
+  'external',
+};
+
 const _stateBuilderCallees = {
   'composite',
   'CompositeBlueprint',
@@ -1517,10 +3182,43 @@ const _builtInTypes = {
   'dynamic',
   'Never',
   'Null',
+  'Invocation',
   'MachineBlueprint',
   'PortMachineBlueprint',
   'BasicBlueprint',
   'PortBasicBlueprint',
+  'CompositeBlueprint',
+  'PortCompositeBlueprint',
+  'ParallelBlueprint',
+  'PortParallelBlueprint',
+  'ChoiceBlueprint',
+  'PortChoiceBlueprint',
+  'JunctionBlueprint',
+  'PortJunctionBlueprint',
+  'ForkBlueprint',
+  'PortForkBlueprint',
+  'JoinBlueprint',
+  'PortJoinBlueprint',
+  'FinalBlueprint',
+  'PortFinalBlueprint',
+  'TerminateBlueprint',
+  'PortTerminateBlueprint',
+  'TransitionBlueprint',
+  'PortTransitionBlueprint',
+  'BorderTransitionBlueprint',
+  'PortBorderTransitionBlueprint',
+  'DefaultTransitionBlueprint',
+  'PortDefaultTransitionBlueprint',
+  'CompletionBlueprint',
+  'PortCompletionBlueprint',
+  'DefaultCompletionBlueprint',
+  'PortDefaultCompletionBlueprint',
+  'AfterBlueprint',
+  'PortAfterBlueprint',
+  'HistoryDefaultBlueprint',
+  'PortHistoryDefaultBlueprint',
+  'ForkTransitionBlueprint',
+  'PortForkTransitionBlueprint',
   'TransitionKind',
   'HistoryType',
   'CancellationToken',

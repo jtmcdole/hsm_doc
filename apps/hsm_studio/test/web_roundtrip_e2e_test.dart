@@ -346,5 +346,113 @@ final syncBlueprint = MachineBlueprint<_SyncState, _SyncEvent>(
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
+
+    test(
+      'imports real-world controller class file with external imports, enums, helper methods, Duration policy, and Iterable<ClassOrEnum>',
+      () async {
+        const controllerFile = '''
+import 'dart:async';
+import 'package:some_app/models.dart';
+
+enum _ConnState { root, idle, connecting, authenticated }
+enum _ConnEvent { connect, ok, fail, disconnect }
+
+class RelaySessionController extends BaseDisposable with LoggingMixin {
+  final AuthSession session;
+  final Iterable<ClassOrEnum> extraDescriptors;
+  int _attempts = 0;
+
+  RelaySessionController(this.session, this.extraDescriptors);
+
+  late final _blueprint = MachineBlueprint<_ConnState, _ConnEvent>(
+    name: 'RelaySessionController',
+    root: .composite(
+      id: .root,
+      initial: .idle,
+      children: [
+        .composite(
+          id: .idle,
+          on: {
+            .connect: .to(
+              target: .connecting,
+              guard: (_, _) => this._canConnect(),
+              kind: .external,
+            ),
+          },
+        ),
+        .composite(
+          id: .connecting,
+          after: [
+            .to(
+              duration: _RetryPolicy.backoffDelay,
+              target: .reconnecting,
+              action: this._logTimeout,
+              kind: .external,
+            ),
+          ],
+          on: {
+            .ok: .to(target: .authenticated, kind: .external),
+            .fail: .to(target: .reconnecting, kind: .external),
+          },
+        ),
+        this._buildAuthenticatedState(this.session),
+        .composite(
+          id: .reconnecting,
+          on: {
+            .ok: .to(target: .authenticated, kind: .external),
+          },
+        ),
+      ],
+    ),
+  );
+
+  BasicBlueprint<_ConnState, _ConnEvent> _buildAuthenticatedState(
+    AuthSession auth,
+  ) {
+    final extra = [for (final _ in extraDescriptors) ...<BasicBlueprint<_ConnState, _ConnEvent>>[]];
+    return .composite(
+      id: .authenticated,
+      entry: _onAuthenticated,
+      children: extra,
+      on: {
+        .disconnect: .to(
+          target: .reconnecting,
+          guard: (_, _) => auth.isActive,
+          action: _recordDisconnect,
+          kind: .external,
+        ),
+      },
+    );
+  }
+
+  bool _canConnect() => session.isActive && _attempts < 3;
+  void _logTimeout() {}
+  void _onAuthenticated() {}
+  void _recordDisconnect(_ConnEvent? event, Object? data) {}
+}
+''';
+
+        final result = await importer.importDart(
+          controllerFile,
+          onProgress: (stage) => debugPrint('[E2E controller] $stage'),
+        );
+        expect(
+          result.isSuccess,
+          isTrue,
+          reason:
+              'Real-world controller import failed: ${result.diagnostics}\n'
+              'Stubs: ${result.synthesizedStubs}',
+        );
+        final yaml = result.yaml!;
+        expect(yaml, contains('machine: RelaySessionController'));
+        expect(yaml, contains('guard: _canConnect'));
+        expect(yaml, contains('entry: _onAuthenticated'));
+        expect(yaml, contains('guard: "auth.isActive"'));
+        expect(yaml, contains('action: _recordDisconnect'));
+        expect(yaml, contains('reconnecting'));
+        expect(analyzer.analyze(yaml).hasErrors, isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 }

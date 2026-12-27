@@ -9,6 +9,7 @@ import 'package:hsm_diagram/hsm_diagram.dart';
 import '../data/dart_blueprint_importer.dart';
 import '../data/export_service.dart';
 import '../data/gzip_codec.dart';
+import '../data/hsm_skill_source.dart';
 import '../data/sample_repository.dart';
 import '../data/studio_storage.dart';
 
@@ -495,6 +496,24 @@ final class StudioViewModel extends ChangeNotifier {
       mimeType: 'text/x-dart;charset=utf-8',
     );
     _statusMessage = 'Downloaded $filename';
+    notifyListeners();
+  }
+
+  /// Copies the bundled HSM 4.0 AI Agent `SKILL.md` markdown to the clipboard.
+  Future<void> copyAgentSkill() async {
+    await _clipboardWriter(kHsmAgentSkillMarkdown);
+    _statusMessage = 'Copied SKILL.md (${kHsmAgentSkillMarkdown.length} chars)';
+    notifyListeners();
+  }
+
+  /// Downloads the bundled HSM 4.0 AI Agent `SKILL.md` file.
+  Future<void> downloadAgentSkill() async {
+    await _exportService.downloadBytes(
+      filename: 'SKILL.md',
+      bytes: Uint8List.fromList(utf8.encode(kHsmAgentSkillMarkdown)),
+      mimeType: 'text/markdown;charset=utf-8',
+    );
+    _statusMessage = 'Downloaded SKILL.md';
     notifyListeners();
   }
 
