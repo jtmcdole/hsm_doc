@@ -1,6 +1,7 @@
 import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';
 import 'package:hsm_diagram/hsm_diagram.dart';
 
+import 'hsm_yaml.dart';
 import 'studio_diagnostic.dart';
 
 /// Fixed pool of real Dart enum values backing arbitrary YAML `EntryPoint` and

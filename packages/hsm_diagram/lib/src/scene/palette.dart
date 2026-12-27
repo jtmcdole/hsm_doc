@@ -146,8 +146,9 @@ final class ScenePalette {
       return wireAbort;
     }
     if (isInitial) return wireInitial;
+    if (isHistory) return wireCompletion;
     if (isAfter) return wireAfter;
-    if (isCompletion || isHistory) return wireCompletion;
+    if (isCompletion) return wireCompletion;
     if (isBorderChain) return wireBorder;
     if (isLoopback || hint.contains('reset')) return wireLoopback;
     return wireStandard;

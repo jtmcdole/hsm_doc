@@ -21,6 +21,7 @@ const _tenGoldenFixtures = [
 
 final class _DocumentStats {
   final Map<String, NodeKind> stateKinds;
+  final Map<String, int> regionCounts;
   final Map<String, Set<String>> entryPorts;
   final Map<String, Set<String>> defaultEntryPorts;
   final Map<String, Set<String>> exitPorts;
@@ -30,6 +31,7 @@ final class _DocumentStats {
 
   const _DocumentStats({
     required this.stateKinds,
+    required this.regionCounts,
     required this.entryPorts,
     required this.defaultEntryPorts,
     required this.exitPorts,
@@ -40,6 +42,7 @@ final class _DocumentStats {
 
   factory _DocumentStats.fromDocument(HsmDocument doc) {
     final kinds = <String, NodeKind>{};
+    final regionCounts = <String, int>{};
     final entries = <String, Set<String>>{};
     final defaultEntries = <String, Set<String>>{};
     final exits = <String, Set<String>>{};
@@ -64,6 +67,9 @@ final class _DocumentStats {
     void walk(Map<String, StateNode> map) {
       for (final MapEntry(:key, :value) in map.entries) {
         kinds[key] = value.effectiveType;
+        if (value.effectiveType == .parallel) {
+          regionCounts[key] = value.regions.length;
+        }
         entries[key] = {...value.entryPoints.keys};
         defaultEntries[key] = {
           for (final MapEntry(key: port, value: spec)
@@ -91,6 +97,7 @@ final class _DocumentStats {
     walk(doc.isParallelRoot ? doc.regions : doc.states);
     return _DocumentStats(
       stateKinds: kinds,
+      regionCounts: regionCounts,
       entryPorts: entries,
       defaultEntryPorts: defaultEntries,
       exitPorts: exits,
@@ -143,9 +150,11 @@ void main() {
           expect(compiledOrig.diagnostics, isEmpty);
           expect(compiledOrig.machine, isNotNull);
 
-          // 2. Emit .hsm.yaml directly via hierarchical_state_machine's toHsmYaml().
+          // 2. Emit .hsm.yaml directly via toHsmYaml(), omitting redundant
+          //    default `kind: external`.
           final emittedYaml = compiledOrig.toHsmYaml();
           expect(emittedYaml, contains('machine:'));
+          expect(emittedYaml, isNot(contains('kind: external')));
 
           // Verify bare blueprint.toHsmYaml() (no formatPort) also compiles cleanly.
           final bareYaml = compiledOrig.blueprint.toHsmYaml();
@@ -183,12 +192,13 @@ void main() {
                 '$newWarnings\n\n$emittedYaml',
           );
 
-          // 4. Verify structural AST parity (states, pseudostate kinds, border
-          //    ports, history defaults, and total transition counts).
+          // 4. Verify structural AST parity (states, pseudostate kinds, region
+          //    counts, border ports, history defaults, and transition counts).
           final roundTripDoc = roundTripAnalysis.document!;
           final origStats = _DocumentStats.fromDocument(originalDoc);
           final rtStats = _DocumentStats.fromDocument(roundTripDoc);
           expect(rtStats.stateKinds, origStats.stateKinds);
+          expect(rtStats.regionCounts, origStats.regionCounts);
           expect(rtStats.entryPorts, origStats.entryPorts);
           expect(rtStats.defaultEntryPorts, origStats.defaultEntryPorts);
           expect(rtStats.exitPorts, origStats.exitPorts);

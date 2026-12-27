@@ -152,6 +152,10 @@ final class GraphEdge {
   /// Whether this edge targets a synchronized parallel `ExitPoint` barrier.
   final bool targetsBarrier;
 
+  /// Whether chain-color unification must keep this edge's own source-trigger
+  /// color (for example, an `after:` timer wire targeting a border port).
+  final bool preserveOwnColor;
+
   /// Canonical 1:1 YAML source key of the single declaration emitting this edge.
   final String? sourceKey;
 
@@ -172,6 +176,7 @@ final class GraphEdge {
     this.isDownwardLocal = false,
     this.isUpwardLocal = false,
     this.targetsBarrier = false,
+    this.preserveOwnColor = false,
     this.sourceKey,
   });
 }
@@ -503,8 +508,7 @@ final class _GraphBuilder {
 
       final hasChildren = value.childMap.isNotEmpty;
       final collapsed =
-          hasChildren &&
-          (value.collapsed || _collapsedOverrides.contains(key));
+          hasChildren && (value.collapsed || _collapsedOverrides.contains(key));
       if (collapsed) {
         _collapsedIds.add(key);
         _childrenByContainer[key] = const [];
@@ -618,7 +622,13 @@ final class _GraphBuilder {
   void _extractEntryPointBranches(String ownerId, StateNode node) {
     final isParallel = node.effectiveType == .parallel;
     for (final MapEntry(key: port, value: spec) in node.entryPoints.entries) {
-      _extractSingleEntryPoint(ownerId, node, port, spec, isParallel: isParallel);
+      _extractSingleEntryPoint(
+        ownerId,
+        node,
+        port,
+        spec,
+        isParallel: isParallel,
+      );
     }
   }
 
@@ -1065,6 +1075,7 @@ final class _GraphBuilder {
       strokeStyle: transition.history != .none ? .historyDotted : strokeStyle,
       isDownwardLocal: isDownwardLocal,
       isUpwardLocal: isUpwardLocal,
+      preserveOwnColor: isAfter,
       sourceKey: sourceKey,
     );
   }
@@ -1094,7 +1105,8 @@ final class _GraphBuilder {
     final visibleTarget = _resolveVisibleTarget(rawTarget);
     if (visibleTarget == null) return null;
 
-    if (transition.entry case final entryPort? when visibleTarget == rawTarget) {
+    if (transition.entry case final entryPort?
+        when visibleTarget == rawTarget) {
       return (
         visibleTarget,
         SocketIds.entryPoint(visibleTarget, entryPort),
@@ -1123,12 +1135,7 @@ final class _GraphBuilder {
     if (transition.kind == .local &&
         _isStrictVisibleDescendant(sourceId, visibleTarget)) {
       _upwardLocalAncestors.add(visibleTarget);
-      return (
-        visibleTarget,
-        SocketIds.localReturn(visibleTarget),
-        null,
-        true,
-      );
+      return (visibleTarget, SocketIds.localReturn(visibleTarget), null, true);
     }
     return (visibleTarget, SocketIds.input(visibleTarget), null, false);
   }
@@ -1210,6 +1217,7 @@ final class _GraphBuilder {
     bool isEntrySubStub = false,
     bool isDownwardLocal = false,
     bool isUpwardLocal = false,
+    bool preserveOwnColor = false,
     String? sourceKey,
   }) {
     if (toSocketId.startsWith('in:')) {
@@ -1232,6 +1240,7 @@ final class _GraphBuilder {
         isEntrySubStub: isEntrySubStub,
         isDownwardLocal: isDownwardLocal,
         isUpwardLocal: isUpwardLocal,
+        preserveOwnColor: preserveOwnColor,
         sourceKey: sourceKey,
       ),
     );
@@ -1258,7 +1267,9 @@ final class _GraphBuilder {
           toSocketId: edges[i].toSocketId,
           fromCardId: edges[i].fromCardId,
           toCardId: edges[i].toCardId,
-          color: groupColors[dsu.find(i)] ?? edges[i].color,
+          color: edges[i].preserveOwnColor
+              ? edges[i].color
+              : (groupColors[dsu.find(i)] ?? edges[i].color),
           label: edges[i].label,
           strokeStyle: edges[i].strokeStyle,
           isStartMarker: edges[i].isStartMarker,
@@ -1266,6 +1277,7 @@ final class _GraphBuilder {
           isDownwardLocal: edges[i].isDownwardLocal,
           isUpwardLocal: edges[i].isUpwardLocal,
           targetsBarrier: _isBarrierTarget(edges[i].toSocketId, barrierSockets),
+          preserveOwnColor: edges[i].preserveOwnColor,
           sourceKey: edges[i].sourceKey,
         ),
     ];
@@ -1300,6 +1312,7 @@ final class _GraphBuilder {
   ) {
     final colors = <int, String>{};
     for (var i = 0; i < edges.length; i++) {
+      if (edges[i].preserveOwnColor) continue;
       final root = dsu.find(i);
       final current = colors[root];
       final candidate = edges[i].color;

@@ -144,32 +144,37 @@ void main() {
       expect(exitToFast.chainGroupId, fastToTest.chainGroupId);
     });
 
-    test('routes skip-rank and loopback wires without tunneling through sibling cards', () {
-      final topCards = [
-        for (final card in scene.cards)
-          if (card.depth == 0) card,
-      ];
-      final topIds = {for (final c in topCards) c.id};
+    test(
+      'routes skip-rank and loopback wires without tunneling through sibling cards',
+      () {
+        final topCards = [
+          for (final card in scene.cards)
+            if (card.depth == 0) card,
+        ];
+        final topIds = {for (final c in topCards) c.id};
 
-      for (final wire in scene.wires) {
-        final fromOwner = _ownerOf(scene, wire.fromSocketId);
-        final toOwner = _ownerOf(scene, wire.toSocketId);
-        if (!topIds.contains(fromOwner) || !topIds.contains(toOwner)) continue;
+        for (final wire in scene.wires) {
+          final fromOwner = _ownerOf(scene, wire.fromSocketId);
+          final toOwner = _ownerOf(scene, wire.toSocketId);
+          if (!topIds.contains(fromOwner) || !topIds.contains(toOwner)) {
+            continue;
+          }
 
-        for (final card in topCards) {
-          if (card.id == fromOwner || card.id == toOwner) continue;
-          for (final segment in wire.segments) {
-            expect(
-              segment.intersectsRect(card.rect),
-              isFalse,
-              reason:
-                  'Wire ${wire.id} (${wire.fromSocketId} -> ${wire.toSocketId}) '
-                  'tunneled through sibling card ${card.id}',
-            );
+          for (final card in topCards) {
+            if (card.id == fromOwner || card.id == toOwner) continue;
+            for (final segment in wire.segments) {
+              expect(
+                segment.intersectsRect(card.rect),
+                isFalse,
+                reason:
+                    'Wire ${wire.id} (${wire.fromSocketId} -> ${wire.toSocketId}) '
+                    'tunneled through sibling card ${card.id}',
+              );
+            }
           }
         }
-      }
-    });
+      },
+    );
 
     test(
       'routes idle->pipeline tightly under session and enforces 90-degree initial/history arrivals',
@@ -178,7 +183,9 @@ void main() {
         final session = byId['session']!;
         final pipeline = byId['pipeline']!;
         final fastWire = scene.wires.firstWhere(
-          (w) => w.toSocketId == 'ep:pipeline:fast' && w.fromSocketId.startsWith('out:idle:'),
+          (w) =>
+              w.toSocketId == 'ep:pipeline:fast' &&
+              w.fromSocketId.startsWith('out:idle:'),
         );
         var maxY = -double.infinity;
         for (final seg in fastWire.segments) {
@@ -227,8 +234,9 @@ void main() {
         // West [H] / [H*] incoming noodles are arrowhead-free and tuck
         // horizontally (+1, 0) into the left border of [H] / [H*].
         final histDoc = parseHsmYaml(
-          File('test/goldens/04_history_shallow_deep.hsm.yaml')
-              .readAsStringSync(),
+          File(
+            'test/goldens/04_history_shallow_deep.hsm.yaml',
+          ).readAsStringSync(),
         );
         final histScene = const SceneLayouter().layout(histDoc);
         final histWires = [
@@ -285,222 +293,349 @@ void main() {
       },
     );
 
-    test('keeps border sockets connected when collapsing composite or parallel cards', () {
-      final collapsedScene = const SceneLayouter().layout(
-        doc,
-        collapsedIds: const {'session', 'pipeline'},
-      );
-      final cardIds = {for (final c in collapsedScene.cards) c.id};
-      expect(cardIds, containsAll(['idle', 'session', 'pipeline', 'deployed', 'error']));
-      expect(cardIds, isNot(contains('ready')));
-      expect(cardIds, isNot(contains('compileFast')));
+    test(
+      'keeps border sockets connected when collapsing composite or parallel cards',
+      () {
+        final collapsedScene = const SceneLayouter().layout(
+          doc,
+          collapsedIds: const {'session', 'pipeline'},
+        );
+        final cardIds = {for (final c in collapsedScene.cards) c.id};
+        expect(
+          cardIds,
+          containsAll(['idle', 'session', 'pipeline', 'deployed', 'error']),
+        );
+        expect(cardIds, isNot(contains('ready')));
+        expect(cardIds, isNot(contains('compileFast')));
 
-      final socketIds = {for (final s in collapsedScene.sockets) s.id};
-      expect(socketIds, contains('ep:session:warm'));
-      expect(socketIds, contains('xp:session:success'));
-      expect(socketIds, contains('ep:pipeline:fast'));
-      expect(socketIds, contains('xp:pipeline:success'));
+        final socketIds = {for (final s in collapsedScene.sockets) s.id};
+        expect(socketIds, contains('ep:session:warm'));
+        expect(socketIds, contains('xp:session:success'));
+        expect(socketIds, contains('ep:pipeline:fast'));
+        expect(socketIds, contains('xp:pipeline:success'));
 
-      final crossWire = collapsedScene.wires.where(
-        (w) =>
-            w.fromSocketId == 'xp:session:success' &&
-            w.toSocketId == 'ep:pipeline:fast',
-      );
-      expect(crossWire, hasLength(1));
-    });
+        final crossWire = collapsedScene.wires.where(
+          (w) =>
+              w.fromSocketId == 'xp:session:success' &&
+              w.toSocketId == 'ep:pipeline:fast',
+        );
+        expect(crossWire, hasLength(1));
+      },
+    );
 
-    test('lays out top-to-bottom (direction: tb) with vertical ranks and West-in/East-out cards', () {
-      expect(const LayoutDirectionConverter().fromJson('td'), LayoutDirection.tb);
-      expect(const LayoutDirectionConverter().fromJson('lr'), LayoutDirection.lr);
-      expect(const LayoutDirectionConverter().toJson(LayoutDirection.tb), 'tb');
-      expect(
-        () => const LayoutDirectionConverter().fromJson('rl'),
-        throwsFormatException,
-      );
+    test(
+      'lays out top-to-bottom (direction: tb) with vertical ranks and West-in/East-out cards',
+      () {
+        expect(
+          const LayoutDirectionConverter().fromJson('td'),
+          LayoutDirection.tb,
+        );
+        expect(
+          const LayoutDirectionConverter().fromJson('lr'),
+          LayoutDirection.lr,
+        );
+        expect(
+          const LayoutDirectionConverter().toJson(LayoutDirection.tb),
+          'tb',
+        );
+        expect(
+          () => const LayoutDirectionConverter().fromJson('rl'),
+          throwsFormatException,
+        );
 
-      final tbScene = const SceneLayouter().layout(doc, direction: .tb);
-      final byId = {for (final c in tbScene.cards) c.id: c};
+        final tbScene = const SceneLayouter().layout(doc, direction: .tb);
+        final byId = {for (final c in tbScene.cards) c.id: c};
 
-      // Ranks stack vertically top-to-bottom while keeping narrow GitHub width.
-      expect(byId['idle']!.rect.bottom, lessThan(byId['session']!.rect.top));
-      expect(byId['session']!.rect.bottom, lessThan(byId['pipeline']!.rect.top));
-      expect(byId['pipeline']!.rect.bottom, lessThan(byId['deployed']!.rect.top));
-      expect(byId['pipeline']!.rect.bottom, lessThan(byId['error']!.rect.top));
-      expect(tbScene.canvas.height, greaterThan(tbScene.canvas.width));
+        // Ranks stack vertically top-to-bottom while keeping narrow GitHub width.
+        expect(byId['idle']!.rect.bottom, lessThan(byId['session']!.rect.top));
+        expect(
+          byId['session']!.rect.bottom,
+          lessThan(byId['pipeline']!.rect.top),
+        );
+        expect(
+          byId['pipeline']!.rect.bottom,
+          lessThan(byId['deployed']!.rect.top),
+        );
+        expect(
+          byId['pipeline']!.rect.bottom,
+          lessThan(byId['error']!.rect.top),
+        );
+        expect(tbScene.canvas.height, greaterThan(tbScene.canvas.width));
 
-      // Border ports stay West-in / East-out on composite & parallel containers.
-      final sockets = {for (final s in tbScene.sockets) s.id: s};
-      expect(sockets['ep:pipeline:fast']!.side, SocketSide.west);
-      expect(sockets['xp:pipeline:success']!.side, SocketSide.east);
-      expect(sockets['xp:pipeline:success']!.shape, SocketShape.barrierPillBar);
+        // Border ports stay West-in / East-out on composite & parallel containers.
+        final sockets = {for (final s in tbScene.sockets) s.id: s};
+        expect(sockets['ep:pipeline:fast']!.side, SocketSide.west);
+        expect(sockets['xp:pipeline:success']!.side, SocketSide.east);
+        expect(
+          sockets['xp:pipeline:success']!.shape,
+          SocketShape.barrierPillBar,
+        );
 
-      // Zero tunneling through unrelated top-level sibling cards.
-      final topCards = [
-        for (final c in tbScene.cards)
-          if (c.depth == 0) c,
-      ];
-      final topIds = {for (final c in topCards) c.id};
-      for (final wire in tbScene.wires) {
-        final fromOwner = _ownerOf(tbScene, wire.fromSocketId);
-        final toOwner = _ownerOf(tbScene, wire.toSocketId);
-        if (!topIds.contains(fromOwner) || !topIds.contains(toOwner)) continue;
-        for (final card in topCards) {
-          if (card.id == fromOwner || card.id == toOwner) continue;
-          for (final seg in wire.segments) {
-            expect(
-              seg.intersectsRect(card.rect),
-              isFalse,
-              reason:
-                  'TB wire ${wire.id} (${wire.fromSocketId} -> ${wire.toSocketId}) '
-                  'tunneled through sibling card ${card.id}',
-            );
+        // Zero tunneling through unrelated top-level sibling cards.
+        final topCards = [
+          for (final c in tbScene.cards)
+            if (c.depth == 0) c,
+        ];
+        final topIds = {for (final c in topCards) c.id};
+        for (final wire in tbScene.wires) {
+          final fromOwner = _ownerOf(tbScene, wire.fromSocketId);
+          final toOwner = _ownerOf(tbScene, wire.toSocketId);
+          if (!topIds.contains(fromOwner) || !topIds.contains(toOwner)) {
+            continue;
+          }
+          for (final card in topCards) {
+            if (card.id == fromOwner || card.id == toOwner) continue;
+            for (final seg in wire.segments) {
+              expect(
+                seg.intersectsRect(card.rect),
+                isFalse,
+                reason:
+                    'TB wire ${wire.id} (${wire.fromSocketId} -> ${wire.toSocketId}) '
+                    'tunneled through sibling card ${card.id}',
+              );
+            }
           }
         }
-      }
-    });
+      },
+    );
 
-    test('renders local transitions, history targets, kitchen sink, and dense corridors in TB mode', () {
-      for (final fixture in [
-        '01_transition_kinds.hsm.yaml',
-        '04_history_shallow_deep.hsm.yaml',
-        '10_kitchen_sink.hsm.yaml',
-      ]) {
-        final yaml = File('test/goldens/$fixture').readAsStringSync();
-        final parsed = parseHsmYaml(yaml);
-        final scene = const SceneLayouter().layout(parsed, direction: .tb);
-        expect(scene.cards, isNotEmpty, reason: fixture);
-        expect(scene.wires, isNotEmpty, reason: fixture);
-      }
-
-      // Exercise greedy vertical side scoring (> 10 Case C corridor wires).
-      final denseStates = <String, StateNode>{
-        for (var i = 0; i < 6; i++)
-          's$i': StateNode(
-            on: {
-              if (i < 5) 'next': [TransitionSpec(to: 's${i + 1}')],
-              for (var j = 0; j < i; j++)
-                if (i - j >= 2 || j == 0)
-                  'back$j': [
-                    TransitionSpec(to: 's$j', action: 'act_${i}_$j'),
-                  ],
-              if (i + 2 < 6)
-                'skip': [TransitionSpec(to: 's${i + 2}')],
-            },
-          ),
-      };
-      final denseDoc = HsmDocument(
-        machine: 'DenseTb',
-        direction: .tb,
-        initial: 's0',
-        states: denseStates,
-      );
-      final denseScene = const SceneLayouter().layout(denseDoc);
-      expect(denseScene.cards, hasLength(6));
-      expect(denseScene.wires.length, greaterThan(15));
-    });
-
-    test('enforces strict West-in / East-out container wall crossings in TB ForkAndJoin', () {
-      final yaml = File('test/goldens/13_fork_and_join_tb.hsm.yaml').readAsStringSync();
-      final scene = const SceneLayouter().layout(parseHsmYaml(yaml));
-      final cards = {for (final c in scene.cards) c.id: c};
-      final processing = cards['processing']!.rect;
-      final topEdge = Rect2D(
-        left: processing.left + 2,
-        top: processing.top - 1,
-        width: processing.width - 4,
-        height: 2,
-      );
-      final bottomEdge = Rect2D(
-        left: processing.left + 2,
-        top: processing.bottom - 1,
-        width: processing.width - 4,
-        height: 2,
-      );
-
-      final exitingWires = [
-        for (final w in scene.wires)
-          if ((_ownerOf(scene, w.fromSocketId) == 'compileArtifact' ||
-                  _ownerOf(scene, w.fromSocketId) == 'signArtifact') &&
-              _ownerOf(scene, w.toSocketId) == 'syncBarrier')
-            w,
-      ];
-      expect(exitingWires, hasLength(2));
-      for (final wire in exitingWires) {
-        for (final seg in wire.segments) {
-          expect(seg.intersectsRect(topEdge), isFalse);
-          expect(seg.intersectsRect(bottomEdge), isFalse);
+    test(
+      'renders local transitions, history targets, kitchen sink, and dense corridors in TB mode',
+      () {
+        for (final fixture in [
+          '01_transition_kinds.hsm.yaml',
+          '04_history_shallow_deep.hsm.yaml',
+          '10_kitchen_sink.hsm.yaml',
+        ]) {
+          final yaml = File('test/goldens/$fixture').readAsStringSync();
+          final parsed = parseHsmYaml(yaml);
+          final scene = const SceneLayouter().layout(parsed, direction: .tb);
+          expect(scene.cards, isNotEmpty, reason: fixture);
+          expect(scene.wires, isNotEmpty, reason: fixture);
         }
-        // First horizontal run exits strictly past processing.right before turning.
-        expect(wire.segments.first.p3.x, greaterThan(processing.right));
-      }
 
-      final enteringWires = [
-        for (final w in scene.wires)
-          if (_ownerOf(scene, w.fromSocketId) == 'splitWork' &&
-              (_ownerOf(scene, w.toSocketId) == 'compileArtifact' ||
-                  _ownerOf(scene, w.toSocketId) == 'signArtifact'))
-            w,
-      ];
-      expect(enteringWires, hasLength(2));
-      for (final wire in enteringWires) {
-        for (final seg in wire.segments) {
-          expect(seg.intersectsRect(topEdge), isFalse);
-          expect(seg.intersectsRect(bottomEdge), isFalse);
+        // Exercise greedy vertical side scoring (> 10 Case C corridor wires).
+        final denseStates = <String, StateNode>{
+          for (var i = 0; i < 6; i++)
+            's$i': StateNode(
+              on: {
+                if (i < 5) 'next': [TransitionSpec(to: 's${i + 1}')],
+                for (var j = 0; j < i; j++)
+                  if (i - j >= 2 || j == 0)
+                    'back$j': [
+                      TransitionSpec(to: 's$j', action: 'act_${i}_$j'),
+                    ],
+                if (i + 2 < 6) 'skip': [TransitionSpec(to: 's${i + 2}')],
+              },
+            ),
+        };
+        final denseDoc = HsmDocument(
+          machine: 'DenseTb',
+          direction: .tb,
+          initial: 's0',
+          states: denseStates,
+        );
+        final denseScene = const SceneLayouter().layout(denseDoc);
+        expect(denseScene.cards, hasLength(6));
+        expect(denseScene.wires.length, greaterThan(15));
+      },
+    );
+
+    test(
+      'preserves gold timer wire color on after transitions targeting border ports while keeping history precedence',
+      () {
+        const yaml = '''
+machine: AfterPortColor
+initial: idle
+states:
+  idle:
+    after:
+      30s: { to: session, history: deep }
+    on:
+      start: { to: session, entry: cold }
+  session:
+    initial: authenticating
+    entryPoints:
+      cold: authenticating
+    exitPoints:
+      timedOut: retryCheck
+    states:
+      authenticating:
+        after:
+          15s: { exit: timedOut }
+  retryCheck:
+''';
+        final scene = const SceneLayouter().layout(parseHsmYaml(yaml));
+        final socketsById = {for (final s in scene.sockets) s.id: s};
+
+        // `15s: { exit: timedOut }` wire AND its output socket dot both use timer gold.
+        final afterExitWire = scene.wires.firstWhere(
+          (w) => w.sourceKey == 'state:session/authenticating#after:15s',
+        );
+        final afterExitSocket = socketsById[afterExitWire.fromSocketId]!;
+        expect(afterExitSocket.color, ScenePalette.wireAfter);
+        expect(afterExitWire.color, ScenePalette.wireAfter);
+
+        // The exit point's own outgoing wire keeps border port teal.
+        final exitOutWire = scene.wires.firstWhere(
+          (w) => w.sourceKey == 'state:session#exitPoint:timedOut',
+        );
+        expect(exitOutWire.color, ScenePalette.wireBorder);
+
+        // `30s: { to: session, history: deep }` keeps history precedence on BOTH socket dot and wire.
+        final afterHistoryWire = scene.wires.firstWhere(
+          (w) => w.sourceKey == 'state:idle#after:30s',
+        );
+        final afterHistorySocket = socketsById[afterHistoryWire.fromSocketId]!;
+        expect(afterHistorySocket.color, ScenePalette.wireCompletion);
+        expect(afterHistoryWire.color, ScenePalette.wireCompletion);
+      },
+    );
+
+    test(
+      'enforces strict West-in / East-out container wall crossings in TB ForkAndJoin',
+      () {
+        final yaml = File(
+          'test/goldens/13_fork_and_join_tb.hsm.yaml',
+        ).readAsStringSync();
+        final scene = const SceneLayouter().layout(parseHsmYaml(yaml));
+        final cards = {for (final c in scene.cards) c.id: c};
+        final processing = cards['processing']!.rect;
+        final topEdge = Rect2D(
+          left: processing.left + 2,
+          top: processing.top - 1,
+          width: processing.width - 4,
+          height: 2,
+        );
+        final bottomEdge = Rect2D(
+          left: processing.left + 2,
+          top: processing.bottom - 1,
+          width: processing.width - 4,
+          height: 2,
+        );
+
+        final exitingWires = [
+          for (final w in scene.wires)
+            if ((_ownerOf(scene, w.fromSocketId) == 'compileArtifact' ||
+                    _ownerOf(scene, w.fromSocketId) == 'signArtifact') &&
+                _ownerOf(scene, w.toSocketId) == 'syncBarrier')
+              w,
+        ];
+        expect(exitingWires, hasLength(2));
+        for (final wire in exitingWires) {
+          for (final seg in wire.segments) {
+            expect(seg.intersectsRect(topEdge), isFalse);
+            expect(seg.intersectsRect(bottomEdge), isFalse);
+          }
+          // First horizontal run exits strictly past processing.right before turning.
+          expect(wire.segments.first.p3.x, greaterThan(processing.right));
         }
-        // Final horizontal run enters across processing.left straight into child.
-        expect(wire.segments.last.p0.x, lessThan(processing.left));
-      }
-    });
+
+        final enteringWires = [
+          for (final w in scene.wires)
+            if (_ownerOf(scene, w.fromSocketId) == 'splitWork' &&
+                (_ownerOf(scene, w.toSocketId) == 'compileArtifact' ||
+                    _ownerOf(scene, w.toSocketId) == 'signArtifact'))
+              w,
+        ];
+        expect(enteringWires, hasLength(2));
+        for (final wire in enteringWires) {
+          for (final seg in wire.segments) {
+            expect(seg.intersectsRect(topEdge), isFalse);
+            expect(seg.intersectsRect(bottomEdge), isFalse);
+          }
+          // Final horizontal run enters across processing.left straight into child.
+          expect(wire.segments.last.p0.x, lessThan(processing.left));
+        }
+      },
+    );
   });
 
   group('Geometry and Palette primitives', () {
-    test('evaluates cubic points, bounds, intersection, and point distance', () {
-      const seg = CubicSegment(
-        p0: Vec2(0, 0),
-        c1: Vec2(40, 0),
-        c2: Vec2(60, 100),
-        p3: Vec2(100, 100),
-      );
-      expect(seg.pointAt(0), const Vec2(0, 0));
-      expect(seg.pointAt(1), const Vec2(100, 100));
-      expect(seg.pointAt(0.5), const Vec2(50, 50));
-      expect(seg, seg.translate(0, 0));
-      expect(seg.hashCode, seg.translate(0, 0).hashCode);
-      expect(seg.intersectsRect(const Rect2D(left: 45, top: 45, width: 10, height: 10)), isTrue);
-      expect(seg.intersectsRect(const Rect2D(left: 0, top: 80, width: 10, height: 10)), isFalse);
-      expect(seg.distanceToPoint(const Vec2(50, 50)), lessThan(1.0));
-      expect(seg.distanceToPoint(const Vec2(0, 100)), greaterThan(40));
+    test(
+      'evaluates cubic points, bounds, intersection, and point distance',
+      () {
+        const seg = CubicSegment(
+          p0: Vec2(0, 0),
+          c1: Vec2(40, 0),
+          c2: Vec2(60, 100),
+          p3: Vec2(100, 100),
+        );
+        expect(seg.pointAt(0), const Vec2(0, 0));
+        expect(seg.pointAt(1), const Vec2(100, 100));
+        expect(seg.pointAt(0.5), const Vec2(50, 50));
+        expect(seg, seg.translate(0, 0));
+        expect(seg.hashCode, seg.translate(0, 0).hashCode);
+        expect(
+          seg.intersectsRect(
+            const Rect2D(left: 45, top: 45, width: 10, height: 10),
+          ),
+          isTrue,
+        );
+        expect(
+          seg.intersectsRect(
+            const Rect2D(left: 0, top: 80, width: 10, height: 10),
+          ),
+          isFalse,
+        );
+        expect(seg.distanceToPoint(const Vec2(50, 50)), lessThan(1.0));
+        expect(seg.distanceToPoint(const Vec2(0, 100)), greaterThan(40));
 
-      const v = Vec2(10, 20);
-      expect(v + const Vec2(5, -5), const Vec2(15, 15));
-      expect(v - const Vec2(5, 5), const Vec2(5, 15));
-      expect(v * 2, const Vec2(20, 40));
-      expect('$v', contains('10'));
+        const v = Vec2(10, 20);
+        expect(v + const Vec2(5, -5), const Vec2(15, 15));
+        expect(v - const Vec2(5, 5), const Vec2(5, 15));
+        expect(v * 2, const Vec2(20, 40));
+        expect('$v', contains('10'));
 
-      const r = Rect2D(left: 0, top: 0, width: 20, height: 10);
-      expect(r.center, const Vec2(10, 5));
-      expect(r.inflate(2), const Rect2D(left: -2, top: -2, width: 24, height: 14));
-      expect(r.hashCode, const Rect2D.fromLTRB(0, 0, 20, 10).hashCode);
-      expect('$r', contains('20'));
+        const r = Rect2D(left: 0, top: 0, width: 20, height: 10);
+        expect(r.center, const Vec2(10, 5));
+        expect(
+          r.inflate(2),
+          const Rect2D(left: -2, top: -2, width: 24, height: 14),
+        );
+        expect(r.hashCode, const Rect2D.fromLTRB(0, 0, 20, 10).hashCode);
+        expect('$r', contains('20'));
 
-      // Trimmed wire stroke terminates flush at the arrowhead base instead of
-      // extending through the triangle to the tip.
-      final straight = [CubicSegment.line(const Vec2(0, 0), const Vec2(100, 0))];
-      final arrow = buildTrimmedWireArrow(straight, tipPullback: 5.0);
-      expect(arrow.tip.x, closeTo(95.0, 0.2));
-      expect(arrow.strokeSegments.last.p3.x, lessThan(arrow.tip.x - 5.5));
-      expect(arrow.strokeSegments.last.p3.x, greaterThan(arrow.wingLeft.x - 1.0));
-    });
+        // Trimmed wire stroke terminates flush at the arrowhead base instead of
+        // extending through the triangle to the tip.
+        final straight = [
+          CubicSegment.line(const Vec2(0, 0), const Vec2(100, 0)),
+        ];
+        final arrow = buildTrimmedWireArrow(straight, tipPullback: 5.0);
+        expect(arrow.tip.x, closeTo(95.0, 0.2));
+        expect(arrow.strokeSegments.last.p3.x, lessThan(arrow.tip.x - 5.5));
+        expect(
+          arrow.strokeSegments.last.p3.x,
+          greaterThan(arrow.wingLeft.x - 1.0),
+        );
+      },
+    );
 
     test('resolves custom palette colors and empty document layout', () {
-      expect(ScenePalette.headerColor(.composite, isLeaf: true, customColor: '#123456'), '#123456');
-      expect(ScenePalette.headerColor(.composite, isLeaf: true, customColor: 'purple'), '#5e4175');
+      expect(
+        ScenePalette.headerColor(
+          .composite,
+          isLeaf: true,
+          customColor: '#123456',
+        ),
+        '#123456',
+      );
+      expect(
+        ScenePalette.headerColor(
+          .composite,
+          isLeaf: true,
+          customColor: 'purple',
+        ),
+        '#5e4175',
+      );
       expect(ScenePalette.cardSurface(0), '#2a2d32');
       expect(ScenePalette.cardSurface(1), '#2f3339');
       expect(ScenePalette.cardSurface(2), '#343940');
       expect(ScenePalette.cardSurface(3), '#393f47');
 
-      final emptyScene = const SceneLayouter().layout(const HsmDocument(machine: 'Empty'));
+      final emptyScene = const SceneLayouter().layout(
+        const HsmDocument(machine: 'Empty'),
+      );
       expect(emptyScene.cards, isEmpty);
       expect(emptyScene.wires, isEmpty);
     });

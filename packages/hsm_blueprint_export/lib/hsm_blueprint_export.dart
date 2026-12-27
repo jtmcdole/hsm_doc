@@ -2,9 +2,6 @@
 /// `hsm_diagram` ASTs, `.hsm.yaml` text, positioned scenes, and SVG diagrams.
 library;
 
-export 'package:hierarchical_state_machine/hierarchical_state_machine.dart'
-    show HsmYamlDirection, HsmYamlEncoder, HsmYamlExtension;
-
 export 'src/blueprint_compiler.dart'
     show CompiledHsmBlueprint, HsmBlueprintCompiler, parseHsmDuration;
 export 'src/exporter.dart'
@@ -13,6 +10,8 @@ export 'src/exporter.dart'
         BlueprintExporter,
         PortMachineBlueprintExportX,
         formatDuration;
+export 'src/hsm_yaml.dart'
+    show HsmYamlDirection, HsmYamlEncoder, HsmYamlExtension;
 export 'src/studio_analyzer.dart' show StudioAnalyzer;
 export 'src/studio_diagnostic.dart' show StudioAnalysisResult, StudioDiagnostic;
 export 'src/symbol_linter.dart' show HsmSymbolLinter, editDistance;
