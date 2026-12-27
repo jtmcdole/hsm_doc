@@ -95,8 +95,12 @@ final class StudioViewModel extends ChangeNotifier {
   bool _showEditor = true;
   bool _showGrid = true;
   bool _diagnosticsExpanded = false;
+  bool _isCopyingPng = false;
   String? _statusMessage;
   List<String> _importWarnings = const [];
+  List<String> _missingImportBuilders = const [];
+  String? _lastImportedDartSource;
+  String _dartImportDraft = '';
   Timer? _draftTimer;
 
   /// Creates a [StudioViewModel] initialized to the first preset in [samples].
@@ -231,12 +235,42 @@ final class StudioViewModel extends ChangeNotifier {
   /// Whether the bottom diagnostics drawer is expanded.
   bool get diagnosticsExpanded => _diagnosticsExpanded;
 
+  /// Whether a full-diagram PNG copy to clipboard is currently encoding.
+  bool get isCopyingPng => _isCopyingPng;
+
   /// Short transient feedback message shown in the status bar.
   String? get statusMessage => _statusMessage;
 
   /// Non-blocking warnings produced by the most recent Dart blueprint import
   /// (for example, placeholder states synthesized for missing helper methods).
   List<String> get importWarnings => _importWarnings;
+
+  /// Missing builder helper names synthesized as placeholder states during the
+  /// most recent Dart import.
+  List<String> get missingImportBuilders => _missingImportBuilders;
+
+  /// Dart source from the most recent successful Dart import, cleared when
+  /// switching presets, loading an external YAML source, or clearing the buffer.
+  String? get lastImportedDartSource => _lastImportedDartSource;
+
+  /// Current Dart source buffer preserved across Import Dart dialog re-opens
+  /// and cancellations without mutating the active canvas diagram.
+  String get dartImportDraft => _dartImportDraft.isNotEmpty
+      ? _dartImportDraft
+      : (_lastImportedDartSource ?? '');
+
+  /// Updates the saved Dart import draft without modifying the active diagram
+  /// or YAML document.
+  void updateDartImportDraft(String source) {
+    _dartImportDraft = source;
+  }
+
+  /// Clears the persisted Dart import buffer and last-imported Dart source
+  /// without affecting the active canvas diagram.
+  void clearDartImportBuffer() {
+    _dartImportDraft = '';
+    _lastImportedDartSource = null;
+  }
 
   /// Dismisses any active non-blocking Dart import warnings.
   void dismissImportWarnings() {
@@ -469,6 +503,52 @@ final class StudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Rasterizes the full active scene via [rasterizer] and copies the resulting
+  /// PNG image to the system clipboard.
+  ///
+  /// Invokes [FileExportService.copyPngToClipboard] synchronously before any
+  /// `await` so browsers preserve user activation across async PNG encoding.
+  Future<({bool copied, String message})> copyPng(
+    ScenePngRasterizer rasterizer,
+  ) async {
+    final current = _scene;
+    if (current == null) {
+      return (copied: false, message: 'No valid diagram to copy as PNG.');
+    }
+    if (_isCopyingPng) {
+      return (copied: false, message: 'PNG copy already in progress.');
+    }
+
+    final grid = _showGrid;
+    _isCopyingPng = true;
+    notifyListeners();
+
+    Uint8List? encoded;
+    try {
+      await _exportService.copyPngToClipboard(() async {
+        final bytes = await rasterizer(current, showGrid: grid);
+        encoded = bytes;
+        return bytes;
+      });
+      final sizeLabel = encoded != null
+          ? ' (${_formatByteSize(encoded!.lengthInBytes)})'
+          : '';
+      final message = 'Copied PNG to clipboard$sizeLabel';
+      _statusMessage = message;
+      return (copied: true, message: message);
+    } on ClipboardExportException catch (e) {
+      _statusMessage = e.message;
+      return (copied: false, message: e.message);
+    } on Object catch (e) {
+      final message = 'Failed to copy PNG to clipboard: $e';
+      _statusMessage = message;
+      return (copied: false, message: message);
+    } finally {
+      _isCopyingPng = false;
+      notifyListeners();
+    }
+  }
+
   /// Rasterizes the active scene via [rasterizer] and triggers PNG download.
   Future<void> exportPng(ScenePngRasterizer rasterizer) async {
     final current = _scene;
@@ -536,6 +616,7 @@ final class StudioViewModel extends ChangeNotifier {
     String dartSource, {
     DartImportProgressCallback? onProgress,
   }) async {
+    _dartImportDraft = dartSource;
     final importer = _dartImporter ??= _dartImporterFactory();
     final result = await importer.importDart(
       dartSource,
@@ -549,11 +630,15 @@ final class StudioViewModel extends ChangeNotifier {
       final status = result.warnings.isNotEmpty
           ? result.warnings.first
           : 'Imported Dart blueprint$stubNote';
+      _lastImportedDartSource = dartSource;
+      _dartImportDraft = dartSource;
       _loadProgrammaticSource(
         yaml,
         presetId: _matchPresetId(yaml),
         status: status,
         importWarnings: result.warnings,
+        missingImportBuilders: result.missingBuilders,
+        clearDartImportState: false,
       );
       _storage.writeDraft(_yamlSource);
     }
@@ -574,6 +659,8 @@ final class StudioViewModel extends ChangeNotifier {
     required String presetId,
     required String status,
     List<String> importWarnings = const [],
+    List<String> missingImportBuilders = const [],
+    bool clearDartImportState = true,
   }) {
     _activePresetId = presetId;
     _yamlSource = yaml;
@@ -585,6 +672,11 @@ final class StudioViewModel extends ChangeNotifier {
     _caretSourceKey = null;
     _statusMessage = status;
     _importWarnings = List.unmodifiable(importWarnings);
+    _missingImportBuilders = List.unmodifiable(missingImportBuilders);
+    if (clearDartImportState) {
+      _lastImportedDartSource = null;
+      _dartImportDraft = '';
+    }
     _rebuildFromYaml();
     notifyListeners();
   }
@@ -650,6 +742,16 @@ final class StudioViewModel extends ChangeNotifier {
     final base = (rawTitle ?? 'statechart').trim();
     final cleaned = base.replaceAll(_nonFilenameChars, '_');
     return cleaned.isEmpty ? 'statechart' : cleaned;
+  }
+
+  String _formatByteSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).round()} KB';
+    }
+    return '$bytes B';
   }
 
   static final _nonFilenameChars = RegExp(r'[^a-zA-Z0-9_-]+');

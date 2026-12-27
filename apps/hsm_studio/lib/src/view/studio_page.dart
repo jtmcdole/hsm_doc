@@ -21,6 +21,7 @@ enum _MobileOverflowAction {
   exportDart,
   shareLink,
   copySvg,
+  copyPng,
   downloadSvg,
   downloadPng,
   toggleGrid,
@@ -40,11 +41,15 @@ final class StudioPage extends StatefulWidget {
   /// Optional external viewport controller (useful for tests).
   final CanvasViewportController? viewportController;
 
+  /// PNG rasterizer used by Copy PNG and Download PNG (injectable for tests).
+  final ScenePngRasterizer pngRasterizer;
+
   /// Creates a [StudioPage].
   const StudioPage({
     super.key,
     required this.viewModel,
     this.viewportController,
+    this.pngRasterizer = rasterizeSceneToPng,
   });
 
   @override
@@ -180,6 +185,61 @@ final class _StudioPageState extends State<StudioPage>
     unawaited(AboutStudioDialog.show(context, viewModel: widget.viewModel));
   }
 
+  void _copyPng() {
+    // Call copyPng synchronously inside the click gesture so WebKit/Chromium
+    // register `ClipboardItem({'image/png': Promise<Blob>})` before awaiting.
+    unawaited(
+      widget.viewModel.copyPng(widget.pngRasterizer).then((outcome) {
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            key: const Key('hsm_copy_png_snackbar'),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: outcome.copied
+                ? const Color(0xFF1F2B28)
+                : const Color(0xFF2B2416),
+            duration: Duration(seconds: outcome.copied ? 3 : 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(
+                color: outcome.copied
+                    ? const Color(0xFF3E6F62)
+                    : const Color(0xFF7D622D),
+              ),
+            ),
+            content: Row(
+              children: [
+                Icon(
+                  outcome.copied
+                      ? Icons.check_circle_outline
+                      : Icons.warning_amber_rounded,
+                  size: 18,
+                  color: outcome.copied
+                      ? const Color(0xFF56D4C0)
+                      : const Color(0xFFE5C07B),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    outcome.message,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: outcome.copied
+                          ? const Color(0xFFE5F6F2)
+                          : const Color(0xFFF3DDA8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
   void _handleMobileOverflow(_MobileOverflowAction action) {
     switch (action) {
       case .importDart:
@@ -190,10 +250,12 @@ final class _StudioPageState extends State<StudioPage>
         unawaited(widget.viewModel.copyShareLink());
       case .copySvg:
         unawaited(widget.viewModel.copySvg());
+      case .copyPng:
+        _copyPng();
       case .downloadSvg:
         unawaited(widget.viewModel.exportSvg());
       case .downloadPng:
-        unawaited(widget.viewModel.exportPng(rasterizeSceneToPng));
+        unawaited(widget.viewModel.exportPng(widget.pngRasterizer));
       case .toggleGrid:
         widget.viewModel.toggleGrid();
       case .reset100:
@@ -271,6 +333,10 @@ final class _StudioPageState extends State<StudioPage>
             onZoomOut: _zoomOut,
             onImportDart: _openImportDart,
             onExportDart: _openExportDart,
+            onCopyPng: _copyPng,
+            onDownloadPng: () {
+              unawaited(widget.viewModel.exportPng(widget.pngRasterizer));
+            },
             onAbout: _openAbout,
           ),
           _ImportWarningBanner(viewModel: widget.viewModel),
@@ -543,6 +609,14 @@ final class _MobileStudioTopBar extends StatelessWidget {
                     value: .copySvg,
                     child: _OverflowItem(Icons.copy_outlined, 'Copy SVG'),
                   ),
+                  PopupMenuItem(
+                    value: .copyPng,
+                    enabled: !viewModel.isCopyingPng,
+                    child: _OverflowItem(
+                      Icons.photo_library_outlined,
+                      viewModel.isCopyingPng ? 'Copying PNG...' : 'Copy PNG',
+                    ),
+                  ),
                   const PopupMenuItem(
                     value: .downloadSvg,
                     child: _OverflowItem(
@@ -787,6 +861,8 @@ final class _StudioToolbar extends StatelessWidget {
   final VoidCallback onZoomOut;
   final VoidCallback onImportDart;
   final VoidCallback onExportDart;
+  final VoidCallback onCopyPng;
+  final VoidCallback onDownloadPng;
   final VoidCallback onAbout;
 
   const _StudioToolbar({
@@ -799,6 +875,8 @@ final class _StudioToolbar extends StatelessWidget {
     required this.onZoomOut,
     required this.onImportDart,
     required this.onExportDart,
+    required this.onCopyPng,
+    required this.onDownloadPng,
     required this.onAbout,
   });
 
@@ -836,12 +914,20 @@ final class _StudioToolbar extends StatelessWidget {
                           color: Color(0xFFF1F3F6),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _PresetDropdown(viewModel: viewModel, onFit: onFit),
                       const SizedBox(width: 6),
+                      SizedBox(
+                        width: 156,
+                        child: _PresetDropdown(
+                          viewModel: viewModel,
+                          onFit: onFit,
+                          isExpanded: true,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
                       _DirectionToggle(
                         viewModel: viewModel,
                         onChanged: onDirectionChanged,
+                        compact: true,
                       ),
                       const _ToolbarSeparator(),
                       _ToolbarIconButton(
@@ -850,24 +936,24 @@ final class _StudioToolbar extends StatelessWidget {
                         tooltip: 'Zoom Out (-)',
                         onPressed: onZoomOut,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarButton(
                         key: const Key('hsm_zoom_100'),
                         label: '$zoomPct%',
                         onPressed: onReset100,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarIconButton(
                         key: const Key('hsm_zoom_in'),
                         icon: Icons.add,
                         tooltip: 'Zoom In (+)',
                         onPressed: onZoomIn,
                       ),
-                      const SizedBox(width: 4),
-                      _ToolbarButton(
+                      const SizedBox(width: 3),
+                      _ToolbarIconButton(
                         key: const Key('hsm_zoom_fit'),
                         icon: Icons.fit_screen_outlined,
-                        label: 'Fit',
+                        tooltip: 'Fit to Screen',
                         onPressed: onFit,
                       ),
                       const _ToolbarSeparator(),
@@ -881,7 +967,7 @@ final class _StudioToolbar extends StatelessWidget {
                             : 'Show YAML Editor',
                         onPressed: viewModel.toggleEditor,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarIconButton(
                         icon: viewModel.showGrid
                             ? Icons.grid_on
@@ -898,7 +984,7 @@ final class _StudioToolbar extends StatelessWidget {
                             'Compile & Import Dart MachineBlueprint (Wasm)',
                         onPressed: onImportDart,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarButton(
                         key: const Key('hsm_export_dart'),
                         icon: Icons.data_object,
@@ -907,16 +993,15 @@ final class _StudioToolbar extends StatelessWidget {
                         onPressed: onExportDart,
                       ),
                       const _ToolbarSeparator(),
-                      _ToolbarButton(
+                      _ToolbarIconButton(
                         key: const Key('hsm_copy_share_link'),
                         icon: Icons.link,
-                        label: 'Share',
                         tooltip: 'Copy Share Link',
                         onPressed: () {
                           unawaited(viewModel.copyShareLink());
                         },
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarIconButton(
                         key: const Key('hsm_copy_svg'),
                         icon: Icons.copy_outlined,
@@ -925,7 +1010,18 @@ final class _StudioToolbar extends StatelessWidget {
                           unawaited(viewModel.copySvg());
                         },
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
+                      _ToolbarIconButton(
+                        key: const Key('hsm_copy_png'),
+                        icon: Icons.photo_library_outlined,
+                        tooltip: 'Copy PNG',
+                        loading: viewModel.isCopyingPng,
+                        onPressed:
+                            viewModel.isCopyingPng || viewModel.scene == null
+                            ? null
+                            : onCopyPng,
+                      ),
+                      const SizedBox(width: 3),
                       _ToolbarButton(
                         key: const Key('hsm_download_svg'),
                         icon: Icons.download_outlined,
@@ -936,16 +1032,14 @@ final class _StudioToolbar extends StatelessWidget {
                           unawaited(viewModel.exportSvg());
                         },
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       _ToolbarButton(
                         key: const Key('hsm_download_png'),
                         icon: Icons.image_outlined,
                         label: 'PNG',
                         tooltip: 'Download PNG',
                         accent: true,
-                        onPressed: () {
-                          unawaited(viewModel.exportPng(rasterizeSceneToPng));
-                        },
+                        onPressed: onDownloadPng,
                       ),
                     ],
                   ),
@@ -1103,17 +1197,20 @@ final class _ToolbarSeparator extends StatelessWidget {
 final class _ToolbarIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final bool loading;
 
   const _ToolbarIconButton({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.loading = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onPressed != null;
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -1123,10 +1220,27 @@ final class _ToolbarIconButton extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: const Color(0xFF23272E),
+            color: enabled ? const Color(0xFF23272E) : const Color(0xFF1E2228),
             borderRadius: BorderRadius.circular(6),
           ),
-          child: Icon(icon, size: 15, color: const Color(0xFFE5EAF2)),
+          child: loading
+              ? const Center(
+                  child: SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.8,
+                      color: Color(0xFF56D4C0),
+                    ),
+                  ),
+                )
+              : Icon(
+                  icon,
+                  size: 15,
+                  color: enabled
+                      ? const Color(0xFFE5EAF2)
+                      : const Color(0xFF8B95A6),
+                ),
         ),
       ),
     );
@@ -1137,7 +1251,7 @@ final class _ToolbarButton extends StatelessWidget {
   final IconData? icon;
   final String label;
   final String? tooltip;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool accent;
 
   const _ToolbarButton({
@@ -1157,9 +1271,11 @@ final class _ToolbarButton extends StatelessWidget {
         backgroundColor: accent
             ? const Color(0xFF2F5874)
             : const Color(0xFF23272E),
+        disabledBackgroundColor: const Color(0xFF1E2228),
         foregroundColor: const Color(0xFFF1F3F6),
+        disabledForegroundColor: const Color(0xFF8B95A6),
         minimumSize: const Size(0, 28),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       child: Row(

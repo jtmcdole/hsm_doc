@@ -25,6 +25,13 @@ final class _RecordingExportService implements FileExportService {
   }) async {
     downloads.add((filename: filename, bytes: bytes, mimeType: mimeType));
   }
+
+  @override
+  Future<void> copyPngToClipboard(
+    Future<Uint8List> Function() encodePng,
+  ) async {
+    await encodePng();
+  }
 }
 
 void main() {

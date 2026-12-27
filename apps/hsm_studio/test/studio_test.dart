@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,8 @@ import 'package:material_ui/material_ui.dart';
 final class _FakeExportService implements FileExportService {
   final List<({String filename, Uint8List bytes, String mimeType})> downloads =
       [];
+  final List<Uint8List> copiedPngs = [];
+  Object? copyPngError;
 
   @override
   Future<void> downloadBytes({
@@ -25,6 +28,16 @@ final class _FakeExportService implements FileExportService {
     required String mimeType,
   }) async {
     downloads.add((filename: filename, bytes: bytes, mimeType: mimeType));
+  }
+
+  @override
+  Future<void> copyPngToClipboard(
+    Future<Uint8List> Function() encodePng,
+  ) async {
+    if (copyPngError case final err?) {
+      throw err;
+    }
+    copiedPngs.add(await encodePng());
   }
 }
 
@@ -310,110 +323,107 @@ states:
     );
   });
 
-  group(
-    'StudioPage widget interactions & Ctrl+Click / Double-Click jump-and-fade',
-    () {
-      testWidgets(
-        'renders two-pane IDE, switches LR/TB, and jumps to editor on Ctrl+Click and Double-Click',
-        (tester) async {
-          tester.view.physicalSize = const Size(1440, 900);
-          tester.view.devicePixelRatio = 1.0;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
+  group('StudioPage widget interactions & Ctrl+Click / Double-Click jump-and-fade', () {
+    testWidgets(
+      'renders two-pane IDE, switches LR/TB, and jumps to editor on Ctrl+Click and Double-Click',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-          final exporter = _FakeExportService();
-          final viewport = CanvasViewportController();
-          final viewModel = StudioViewModel(
-            samples: const SampleRepository(),
-            exportService: exporter,
-            storage: MemoryStudioStorage(),
-          );
-          addTearDown(() {
-            viewport.dispose();
-            viewModel.dispose();
-          });
+        final exporter = _FakeExportService();
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: exporter,
+          storage: MemoryStudioStorage(),
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
 
-          await tester.pumpWidget(
-            MaterialApp(
-              home: StudioPage(
-                viewModel: viewModel,
-                viewportController: viewport,
-              ),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
             ),
-          );
-          await tester.pumpAndSettle();
+          ),
+        );
+        await tester.pumpAndSettle();
 
-          expect(find.text('HSM Studio'), findsOneWidget);
-          expect(find.text('YAML SOURCE'), findsOneWidget);
-          expect(
-            find.text('HSM 4.0 Valid (0 errors, 0 warnings)'),
-            findsOneWidget,
-          );
+        expect(find.text('HSM Studio'), findsOneWidget);
+        expect(find.text('YAML SOURCE'), findsOneWidget);
+        expect(
+          find.text('HSM 4.0 Valid (0 errors, 0 warnings)'),
+          findsOneWidget,
+        );
 
-          // Position canvas at 1:1 origin so scene coordinates == canvas local coordinates.
-          viewport.setTransform(scale: 1.0, translation: Offset.zero);
-          await tester.pump();
+        // Position canvas at 1:1 origin so scene coordinates == canvas local coordinates.
+        viewport.setTransform(scale: 1.0, translation: Offset.zero);
+        await tester.pump();
 
-          final canvasTopLeft = tester.getTopLeft(
-            find.byKey(const Key('hsm_scene_canvas')),
-          );
-          final idleCard = viewModel.scene!.cards.firstWhere(
-            (c) => c.id == 'idle',
-          );
-          final idleHeaderGlobal =
-              canvasTopLeft +
-              Offset(idleCard.rect.left + 24, idleCard.rect.top + 14);
+        final canvasTopLeft = tester.getTopLeft(
+          find.byKey(const Key('hsm_scene_canvas')),
+        );
+        final idleCard = viewModel.scene!.cards.firstWhere(
+          (c) => c.id == 'idle',
+        );
+        final idleHeaderGlobal =
+            canvasTopLeft +
+            Offset(idleCard.rect.left + 24, idleCard.rect.top + 14);
 
-          // Plain single click pins selection without triggering editor jump.
-          await tester.tapAt(idleHeaderGlobal);
-          await tester.pump();
-          expect(viewModel.pinnedSourceKey, 'state:idle');
-          expect(viewModel.pendingJump, isNull);
+        // Plain single click pins selection without triggering editor jump.
+        await tester.tapAt(idleHeaderGlobal);
+        await tester.pump();
+        expect(viewModel.pinnedSourceKey, 'state:idle');
+        expect(viewModel.pendingJump, isNull);
 
-          // Ctrl+Click triggers jump-and-fade directly to state:idle!
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-          await tester.tapAt(idleHeaderGlobal);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await tester.pump(const Duration(milliseconds: 250));
-          expect(viewModel.pendingJump, isNotNull);
-          final ctrlJumpSeq = viewModel.pendingJump!.sequence;
-          expect(
-            viewModel.pendingJump!.keyLine,
-            viewModel.spanIndex.lookup('state:idle')!.keyLine,
-          );
+        // Ctrl+Click triggers jump-and-fade directly to state:idle!
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.tapAt(idleHeaderGlobal);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(viewModel.pendingJump, isNotNull);
+        final ctrlJumpSeq = viewModel.pendingJump!.sequence;
+        expect(
+          viewModel.pendingJump!.keyLine,
+          viewModel.spanIndex.lookup('state:idle')!.keyLine,
+        );
 
-          // Double-Click on a handler pill jumps directly to that handler line!
-          final warmRow = idleCard.handlerRows.firstWhere(
-            (r) => r.sourceKey == 'state:idle#on:warmStart',
-          );
-          final warmGlobal =
-              canvasTopLeft +
-              Offset(warmRow.rect.centerX, warmRow.rect.centerY);
-          await tester.tapAt(warmGlobal);
-          await tester.pump(const Duration(milliseconds: 60));
-          await tester.tapAt(warmGlobal);
-          await tester.pumpAndSettle();
-          expect(viewModel.pendingJump!.sequence, greaterThan(ctrlJumpSeq));
-          expect(
-            viewModel.pendingJump!.keyLine,
-            viewModel.spanIndex.lookup('state:idle#on:warmStart')!.keyLine,
-          );
+        // Double-Click on a handler pill jumps directly to that handler line!
+        final warmRow = idleCard.handlerRows.firstWhere(
+          (r) => r.sourceKey == 'state:idle#on:warmStart',
+        );
+        final warmGlobal =
+            canvasTopLeft + Offset(warmRow.rect.centerX, warmRow.rect.centerY);
+        await tester.tapAt(warmGlobal);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(warmGlobal);
+        await tester.pumpAndSettle();
+        expect(viewModel.pendingJump!.sequence, greaterThan(ctrlJumpSeq));
+        expect(
+          viewModel.pendingJump!.keyLine,
+          viewModel.spanIndex.lookup('state:idle#on:warmStart')!.keyLine,
+        );
 
-          // Toggle TB direction via toolbar.
-          await tester.tap(find.byKey(const Key('hsm_dir_tb')));
-          await tester.pumpAndSettle();
-          expect(viewModel.effectiveDirection, LayoutDirection.tb);
+        // Toggle TB direction via toolbar.
+        await tester.tap(find.byKey(const Key('hsm_dir_tb')));
+        await tester.pumpAndSettle();
+        expect(viewModel.effectiveDirection, LayoutDirection.tb);
 
-          // Download SVG button triggers FileExportService.
-          await tester.tap(find.byKey(const Key('hsm_download_svg')));
-          await tester.pump();
-          expect(exporter.downloads, hasLength(1));
-        },
-      );
+        // Download SVG button triggers FileExportService.
+        await tester.tap(find.byKey(const Key('hsm_download_svg')));
+        await tester.pump();
+        expect(exporter.downloads, hasLength(1));
+      },
+    );
 
-      testWidgets('rasterizeSceneToPng produces valid PNG header bytes', (
-        tester,
-      ) async {
+    testWidgets(
+      'rasterizeSceneToPng produces full-bounds 2x PNG and clamps tall diagrams within 8192px',
+      (tester) async {
         final viewModel = StudioViewModel(
           samples: const SampleRepository(),
           exportService: _FakeExportService(),
@@ -421,17 +431,150 @@ states:
         );
         addTearDown(viewModel.dispose);
 
+        final standardScene = viewModel.scene!;
+        expect(computeEffectivePngPixelRatio(standardScene), 2.0);
+
         final pngBytes = await tester.runAsync(
-          () => rasterizeSceneToPng(
-            viewModel.scene!,
-            showGrid: true,
-            pixelRatio: 1.0,
-          ),
+          () => rasterizeSceneToPng(standardScene, showGrid: true),
         );
         expect(pngBytes, isNotNull);
         expect(pngBytes!.length, greaterThan(100));
         expect(pngBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
-      });
-    },
-  );
+
+        // Verify decoded PNG matches full 2x scene bounds (never viewport-clipped).
+        final decoded = await tester.runAsync(() async {
+          final codec = await ui.instantiateImageCodec(pngBytes);
+          final frame = await codec.getNextFrame();
+          final img = frame.image;
+          final dims = (img.width, img.height);
+          img.dispose();
+          codec.dispose();
+          return dims;
+        });
+        expect(decoded!.$1, (standardScene.canvas.width * 2.0).round());
+        expect(decoded.$2, (standardScene.canvas.height * 2.0).round());
+
+        // Synthetic tall scene exceeding 8192px at 2.0x scales down proportionally.
+        final tallScene = PositionedScene(
+          title: 'TallCasterConnection',
+          canvas: const SceneCanvas(width: 1400, height: 6500),
+          cards: standardScene.cards,
+          wires: standardScene.wires,
+          sockets: standardScene.sockets,
+        );
+        final clampedRatio = computeEffectivePngPixelRatio(tallScene);
+        expect(clampedRatio, lessThan(2.0));
+        expect(
+          (tallScene.canvas.height * clampedRatio).round(),
+          lessThanOrEqualTo(kMaxPngDimensionPx),
+        );
+
+        // Rasterize with a tight maxDimensionPx cap to verify clamping end-to-end.
+        final cappedBytes = await tester.runAsync(
+          () => rasterizeSceneToPng(
+            standardScene,
+            showGrid: true,
+            pixelRatio: 2.0,
+            maxDimensionPx: 512,
+          ),
+        );
+        expect(cappedBytes!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        final cappedDims = await tester.runAsync(() async {
+          final codec = await ui.instantiateImageCodec(cappedBytes);
+          final frame = await codec.getNextFrame();
+          final img = frame.image;
+          final dims = (img.width, img.height);
+          img.dispose();
+          codec.dispose();
+          return dims;
+        });
+        expect(cappedDims!.$1, lessThanOrEqualTo(512));
+        expect(cappedDims.$2, lessThanOrEqualTo(512));
+      },
+    );
+
+    testWidgets(
+      'Copy PNG button writes valid PNG bytes to clipboard and shows snackbar confirmation and error fallback',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final exporter = _FakeExportService();
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: exporter,
+          storage: MemoryStudioStorage(),
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        // Pre-encode real full-diagram PNG bytes via rasterizeSceneToPng so
+        // the widget test validates authentic PNG output cleanly under fakeAsync.
+        final realPng = (await tester.runAsync(
+          () => rasterizeSceneToPng(viewModel.scene!, showGrid: true),
+        ))!;
+        expect(realPng.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+              pngRasterizer: (scene, {required showGrid}) async => realPng,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Copy PNG button is icon-only (no toolbar text label) and matches
+        // Copy SVG's exact dimensions at 1440px.
+        final copyPngFinder = find.byTooltip('Copy PNG');
+        final copySvgFinder = find.byTooltip('Copy SVG');
+        expect(copyPngFinder, findsOneWidget);
+        expect(copySvgFinder, findsOneWidget);
+        expect(find.text('Copy PNG'), findsNothing);
+        expect(tester.getSize(copyPngFinder), tester.getSize(copySvgFinder));
+
+        await tester.tap(copyPngFinder);
+        await tester.pumpAndSettle();
+
+        expect(exporter.copiedPngs, hasLength(1));
+        expect(exporter.copiedPngs.single.sublist(0, 4), [
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+        ]);
+        expect(find.byKey(const Key('hsm_copy_png_snackbar')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('hsm_copy_png_snackbar')),
+            matching: find.textContaining('Copied PNG to clipboard'),
+          ),
+          findsOneWidget,
+        );
+
+        // When clipboard image write is blocked, surface a clear snackbar.
+        exporter.copyPngError = const ClipboardExportException(
+          'Browser blocked clipboard image access.',
+        );
+        await tester.tap(copyPngFinder);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('hsm_copy_png_snackbar')),
+            matching: find.textContaining(
+              'Browser blocked clipboard image access.',
+            ),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  });
 }

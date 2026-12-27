@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
 import 'completion_engine.dart';
+import 'editor_theme.dart';
 import 'hsm_yaml_highlighter.dart';
 
 /// Fixed monospace line height (`20.0px`) mapping line index `i` 1:1 to `i * 20`.
@@ -72,7 +73,7 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
     with SingleTickerProviderStateMixin {
   static const _completionEngine = CompletionEngine();
 
-  late final _HsmSyntaxTextController _controller;
+  late final StudioSyntaxTextController _controller;
   late final FocusNode _focusNode;
   late final ScrollController _verticalScroll;
   late final ScrollController _horizontalScroll;
@@ -102,7 +103,9 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
   void initState() {
     super.initState();
     _syncedVersion = widget.viewModel.editorSyncVersion;
-    _controller = _HsmSyntaxTextController(text: widget.viewModel.yamlSource);
+    _controller = StudioSyntaxTextController.yaml(
+      text: widget.viewModel.yamlSource,
+    );
     _lastControllerText = widget.viewModel.yamlSource;
     _lastSnapshot = _controller.value;
     _focusNode = FocusNode(onKeyEvent: _handleKeyEvent)
@@ -773,19 +776,6 @@ final class _CodeEditorPaneState extends State<CodeEditorPane>
     }
     return line.substring(0, count);
   }
-}
-
-final class _HsmSyntaxTextController extends TextEditingController {
-  static const _highlighter = HsmYamlHighlighter();
-
-  _HsmSyntaxTextController({super.text});
-
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) => _highlighter.highlight(text, baseStyle: style);
 }
 
 final class _CompletionPopupMenu extends StatelessWidget {

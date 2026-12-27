@@ -12,6 +12,13 @@ final class _StubFileExportService implements FileExportService {
     required Uint8List bytes,
     required String mimeType,
   }) async {}
+
+  @override
+  Future<void> copyPngToClipboard(
+    Future<Uint8List> Function() encodePng,
+  ) async {
+    await encodePng();
+  }
 }
 
 /// Instantiates the stub export service for non-browser platforms.

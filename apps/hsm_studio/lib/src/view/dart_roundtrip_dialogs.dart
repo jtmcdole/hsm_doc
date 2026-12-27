@@ -17,6 +17,21 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../viewmodel/studio_view_model.dart';
+import 'editor_theme.dart';
+
+const TextStyle _kImportDartCodeStyle = TextStyle(
+  fontFamily: 'HsmMono',
+  fontSize: 12.2,
+  height: 1.45,
+  color: Color(0xFFE5EAF2),
+);
+
+const TextStyle _kExportDartCodeStyle = TextStyle(
+  fontFamily: 'HsmMono',
+  fontSize: 12,
+  height: 1.45,
+  color: Color(0xFFDCE2EC),
+);
 
 const String _kSampleMonolithicDartSnippet = '''
 // Paste a full file OR a bare MachineBlueprint snippet — missing enums &
@@ -109,7 +124,7 @@ final class ImportDartDialog extends StatefulWidget {
 }
 
 final class _ImportDartDialogState extends State<ImportDartDialog> {
-  late final TextEditingController _controller;
+  late final StudioSyntaxTextController _controller;
   bool _running = false;
   String? _progressStage;
   List<String> _diagnostics = const [];
@@ -118,13 +133,50 @@ final class _ImportDartDialogState extends State<ImportDartDialog> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initialCode ?? '');
+    final initial = widget.initialCode ?? widget.viewModel.dartImportDraft;
+    _controller = StudioSyntaxTextController.dart(text: initial);
+    if (initial.isNotEmpty) {
+      _controller.selection = TextSelection.collapsed(offset: initial.length);
+    }
+    StudioHighlighter.versionListenable.addListener(
+      _onHighlighterVersionChanged,
+    );
+  }
+
+  void _onHighlighterVersionChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    StudioHighlighter.versionListenable.removeListener(
+      _onHighlighterVersionChanged,
+    );
     _controller.dispose();
     super.dispose();
+  }
+
+  void _clearBuffer() {
+    widget.viewModel.clearDartImportBuffer();
+    setState(() {
+      _controller.clear();
+      _diagnostics = const [];
+      _synthesizedStubs = null;
+    });
+  }
+
+  void _loadSample() {
+    widget.viewModel.updateDartImportDraft(_kSampleMonolithicDartSnippet);
+    setState(() {
+      _controller.value = const TextEditingValue(
+        text: _kSampleMonolithicDartSnippet,
+        selection: TextSelection.collapsed(
+          offset: _kSampleMonolithicDartSnippet.length,
+        ),
+      );
+      _diagnostics = const [];
+      _synthesizedStubs = null;
+    });
   }
 
   Future<void> _submit() async {
@@ -183,23 +235,36 @@ final class _ImportDartDialogState extends State<ImportDartDialog> {
               subtitle:
                   'Client-side compilation via package:dartpad (worker.wasm) — '
                   'zero backend servers',
-              trailing: TextButton.icon(
-                key: const Key('hsm_import_dart_load_sample'),
-                onPressed: _running
-                    ? null
-                    : () => setState(() {
-                        _controller.text = _kSampleMonolithicDartSnippet;
-                        _diagnostics = const [];
-                      }),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF56D4C0),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                icon: const Icon(Icons.auto_awesome, size: 15),
-                label: const Text(
-                  'Load Sample',
-                  style: TextStyle(fontSize: 12),
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton.icon(
+                    key: const Key('hsm_import_dart_clear'),
+                    onPressed: _running || _controller.text.isEmpty
+                        ? null
+                        : _clearBuffer,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFBAC4D4),
+                      disabledForegroundColor: const Color(0xFF565E6D),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text('Clear', style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton.icon(
+                    key: const Key('hsm_import_dart_load_sample'),
+                    onPressed: _running ? null : _loadSample,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF56D4C0),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    icon: const Icon(Icons.auto_awesome, size: 15),
+                    label: const Text(
+                      'Load Sample',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
               onClose: _running ? null : () => Navigator.of(context).pop(false),
             ),
@@ -209,6 +274,14 @@ final class _ImportDartDialogState extends State<ImportDartDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.viewModel.missingImportBuilders.isNotEmpty ||
+                        widget.viewModel.importWarnings.isNotEmpty) ...[
+                      _MissingHelpersCallout(
+                        missingBuilders: widget.viewModel.missingImportBuilders,
+                        warnings: widget.viewModel.importWarnings,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
@@ -220,16 +293,19 @@ final class _ImportDartDialogState extends State<ImportDartDialog> {
                           key: const Key('hsm_import_dart_input'),
                           controller: _controller,
                           enabled: !_running,
+                          onChanged: (value) {
+                            final wasEmpty =
+                                widget.viewModel.dartImportDraft.isEmpty;
+                            widget.viewModel.updateDartImportDraft(value);
+                            if (wasEmpty != value.isEmpty) {
+                              setState(() {});
+                            }
+                          },
                           expands: true,
                           maxLines: null,
                           minLines: null,
                           textAlignVertical: TextAlignVertical.top,
-                          style: const TextStyle(
-                            fontFamily: 'HsmMono',
-                            fontSize: 12.2,
-                            height: 1.45,
-                            color: Color(0xFFE5EAF2),
-                          ),
+                          style: _kImportDartCodeStyle,
                           decoration: const InputDecoration(
                             hintText:
                                 'Paste a Dart MachineBlueprint / '
@@ -405,6 +481,17 @@ final class ExportDartDialog extends StatefulWidget {
 
 final class _ExportDartDialogState extends State<ExportDartDialog> {
   bool _copied = false;
+  late final SyntaxHighlightMemoizer _memoizer;
+
+  @override
+  void initState() {
+    super.initState();
+    _memoizer = SyntaxHighlightMemoizer(
+      buildSpan: (code, style) =>
+          StudioHighlighter.highlightDart(code, baseStyle: style),
+      cacheEpoch: () => StudioHighlighter.versionListenable.value,
+    );
+  }
 
   Future<void> _copy() async {
     await widget.viewModel.copyDartCode(widget.dartCode);
@@ -454,14 +541,14 @@ final class _ExportDartDialogState extends State<ExportDartDialog> {
                   ),
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(12),
-                    child: SelectableText(
-                      widget.dartCode,
-                      key: const Key('hsm_export_dart_code'),
-                      style: const TextStyle(
-                        fontFamily: 'HsmMono',
-                        fontSize: 12,
-                        height: 1.45,
-                        color: Color(0xFFDCE2EC),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: StudioHighlighter.versionListenable,
+                      builder: (context, _, _) => SelectableText.rich(
+                        _memoizer.highlight(
+                          widget.dartCode,
+                          _kExportDartCodeStyle,
+                        ),
+                        key: const Key('hsm_export_dart_code'),
                       ),
                     ),
                   ),
@@ -519,6 +606,58 @@ final class _ExportDartDialogState extends State<ExportDartDialog> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+final class _MissingHelpersCallout extends StatelessWidget {
+  final List<String> missingBuilders;
+  final List<String> warnings;
+
+  const _MissingHelpersCallout({
+    required this.missingBuilders,
+    required this.warnings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = missingBuilders.isNotEmpty
+        ? 'Missing helper definitions from previous import: '
+              '${missingBuilders.join(', ')}. '
+              'Append their definitions below and click Compile & Import.'
+        : warnings.join(' ');
+    return Container(
+      key: const Key('hsm_import_dart_missing_callout'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2B2416),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF6B5326)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.warning_amber_rounded,
+              size: 15,
+              color: Color(0xFFE5C07B),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.35,
+                color: Color(0xFFF3DDA8),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

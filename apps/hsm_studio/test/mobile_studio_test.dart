@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 final class _FakeExportService implements FileExportService {
   final List<String> filenames = [];
+  final List<Uint8List> copiedPngs = [];
 
   @override
   Future<void> downloadBytes({
@@ -22,6 +23,13 @@ final class _FakeExportService implements FileExportService {
     required String mimeType,
   }) async {
     filenames.add(filename);
+  }
+
+  @override
+  Future<void> copyPngToClipboard(
+    Future<Uint8List> Function() encodePng,
+  ) async {
+    copiedPngs.add(await encodePng());
   }
 }
 
@@ -67,6 +75,8 @@ void main() {
           await tester.tap(find.byKey(const Key('hsm_mobile_overflow_menu')));
           await tester.pumpAndSettle();
           expect(find.text('Share Link'), findsOneWidget);
+          expect(find.text('Copy SVG'), findsOneWidget);
+          expect(find.text('Copy PNG'), findsOneWidget);
           expect(find.text('Download SVG'), findsOneWidget);
           expect(find.text('Reset 100%'), findsOneWidget);
           await tester.tap(find.text('Download SVG'));

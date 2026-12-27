@@ -1204,28 +1204,68 @@ final class ScenePainter extends CustomPainter {
   }
 }
 
-/// Renders [scene] off-screen into crisp high-DPI PNG bytes using Dart's
-/// `PictureRecorder`, suitable for headless downloads in Flutter Web and
-/// deterministic desktop exports.
+/// Maximum output dimension (in physical pixels) per side for off-screen PNG
+/// rasterization so huge tall/wide statecharts stay within browser GPU/canvas
+/// texture limits.
+const int kMaxPngDimensionPx = 8192;
+
+/// Computes the effective pixel density for rasterizing [scene] at
+/// [targetPixelRatio], scaling down proportionally whenever either logical
+/// dimension would exceed [maxDimensionPx].
+double computeEffectivePngPixelRatio(
+  PositionedScene scene, {
+  double targetPixelRatio = 2.0,
+  int maxDimensionPx = kMaxPngDimensionPx,
+}) {
+  final maxLogical = math.max(scene.canvas.width, scene.canvas.height);
+  if (maxLogical <= 0) return targetPixelRatio;
+  final maxAllowed = maxDimensionPx / maxLogical;
+  if (maxAllowed >= targetPixelRatio) return targetPixelRatio;
+  return maxAllowed.clamp(0.1, targetPixelRatio);
+}
+
+/// Renders the entire [scene] off-screen (never clipped by the interactive
+/// viewport) into crisp high-DPI PNG bytes with the dark Studio canvas
+/// background baked in.
+///
+/// Uses [pixelRatio] (default `2.0x`), scaled down proportionally when either
+/// side would exceed [maxDimensionPx] (`8192px`) so large diagrams stay within
+/// browser canvas/texture limits.
 Future<Uint8List> rasterizeSceneToPng(
   PositionedScene scene, {
   bool showGrid = true,
   double pixelRatio = 2.0,
+  int maxDimensionPx = kMaxPngDimensionPx,
 }) async {
+  final effectiveRatio = computeEffectivePngPixelRatio(
+    scene,
+    targetPixelRatio: pixelRatio,
+    maxDimensionPx: maxDimensionPx,
+  );
+  final outWidth = math.min(
+    maxDimensionPx,
+    math.max(1, (scene.canvas.width * effectiveRatio).round()),
+  );
+  final outHeight = math.min(
+    maxDimensionPx,
+    math.max(1, (scene.canvas.height * effectiveRatio).round()),
+  );
+
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)..scale(pixelRatio);
+  final canvas = Canvas(recorder)..scale(effectiveRatio);
   final size = Size(scene.canvas.width, scene.canvas.height);
   ScenePainter(scene: scene, showGrid: showGrid).paint(canvas, size);
   final picture = recorder.endRecording();
-  final image = await picture.toImage(
-    (scene.canvas.width * pixelRatio).ceil(),
-    (scene.canvas.height * pixelRatio).ceil(),
-  );
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  picture.dispose();
-  if (bytes == null) {
-    throw StateError('Failed to encode PNG image bytes from scene canvas.');
+  ui.Image? image;
+  try {
+    image = await picture.toImage(outWidth, outHeight);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (bytes == null) {
+      throw StateError('Failed to encode PNG image bytes from scene canvas.');
+    }
+    return bytes.buffer.asUint8List();
+  } finally {
+    image?.dispose();
+    picture.dispose();
   }
-  return bytes.buffer.asUint8List();
 }

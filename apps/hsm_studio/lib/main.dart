@@ -11,7 +11,7 @@ import 'src/viewmodel/studio_view_model.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(StudioHighlighter.ensureYamlLoaded());
+  unawaited(StudioHighlighter.ensureLoaded());
   final viewModel = StudioViewModel(
     samples: const SampleRepository(),
     exportService: createFileExportService(),

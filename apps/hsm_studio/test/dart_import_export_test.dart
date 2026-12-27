@@ -10,6 +10,7 @@ import 'package:hsm_studio/src/data/export_service.dart';
 import 'package:hsm_studio/src/data/hsm_yaml_shim_source.dart';
 import 'package:hsm_studio/src/data/sample_repository.dart';
 import 'package:hsm_studio/src/data/studio_storage_stub.dart';
+import 'package:hsm_studio/src/view/editor_theme.dart';
 import 'package:hsm_studio/src/view/scene_canvas_view.dart';
 import 'package:hsm_studio/src/view/studio_page.dart';
 import 'package:hsm_studio/src/viewmodel/studio_view_model.dart';
@@ -26,6 +27,13 @@ final class _FakeExportService implements FileExportService {
     required String mimeType,
   }) async {
     downloads.add((filename: filename, bytes: bytes, mimeType: mimeType));
+  }
+
+  @override
+  Future<void> copyPngToClipboard(
+    Future<Uint8List> Function() encodePng,
+  ) async {
+    await encodePng();
   }
 }
 
@@ -1443,9 +1451,10 @@ dependencies:
         final codeWidget = tester.widget<SelectableText>(
           find.byKey(const Key('hsm_export_dart_code')),
         );
-        expect(codeWidget.data, contains('enum DeploymentWorkflowState'));
-        expect(codeWidget.data, contains('enum SessionEntry'));
-        expect(codeWidget.data, contains('enum PipelineExit'));
+        final exportedText = codeWidget.textSpan!.toPlainText();
+        expect(exportedText, contains('enum DeploymentWorkflowState'));
+        expect(exportedText, contains('enum SessionEntry'));
+        expect(exportedText, contains('enum PipelineExit'));
 
         // Copy & Download from Export Dart dialog.
         await tester.tap(find.byKey(const Key('hsm_export_dart_copy')));
@@ -1603,7 +1612,433 @@ states:
         expect(viewModel.scene?.title, 'caster-connection');
       },
     );
+
+    testWidgets(
+      'preserves pasted Dart buffer and missing-helper reminder across dialog re-opens, cancels without blanking canvas, and clears via Clear or preset switch',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const partialDart = '''
+final blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+  name: 'caster-connection',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      _buildIdleState(),
+      _buildActiveState(),
+      _buildDrainingState(),
+      .terminate(id: .terminated),
+    ],
+  ),
+);
+''';
+        const appendedHelpers = '''
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildIdleState() =>
+    .composite(id: .idle);
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildActiveState() =>
+    .composite(id: .active);
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildDrainingState() =>
+    .composite(id: .draining);
+''';
+
+        final fakeImporter = _FakeDartBlueprintImporter(
+          const DartBlueprintImportResult(
+            yaml: '''
+machine: caster-connection
+initial: idle
+states:
+  idle: {}
+  active: {}
+  draining: {}
+  terminated:
+    type: terminate
+''',
+            missingBuilders: [
+              '_buildIdleState',
+              '_buildActiveState',
+              '_buildDrainingState',
+            ],
+            warnings: [
+              'Imported with placeholder states for missing helpers: '
+                  '_buildIdleState, _buildActiveState, _buildDrainingState. '
+                  'Include their definitions to expand internal details.',
+            ],
+          ),
+        );
+
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: _FakeExportService(),
+          storage: MemoryStudioStorage(),
+          dartImporterFactory: () => fakeImporter,
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Open Import Dart, paste partial Dart blueprint, and import.
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('hsm_import_dart_input')),
+          partialDart,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('hsm_import_dart_submit')));
+        await tester.pumpAndSettle();
+
+        expect(viewModel.scene?.title, 'caster-connection');
+        expect(viewModel.lastImportedDartSource, partialDart);
+        final partialYaml = viewModel.yamlSource;
+
+        // 2. Re-open Import Dart -> previous Dart code is pre-populated AND
+        //    missing-helper callout reminds the user what to append next.
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pumpAndSettle();
+        final reopenedInput = tester.widget<TextField>(
+          find.byKey(const Key('hsm_import_dart_input')),
+        );
+        expect(reopenedInput.controller!.text, partialDart);
+        expect(
+          reopenedInput.controller!.selection.baseOffset,
+          partialDart.length,
+        );
+        expect(
+          find.byKey(const Key('hsm_import_dart_missing_callout')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('hsm_import_dart_missing_callout')),
+            matching: find.textContaining(
+              '_buildIdleState, _buildActiveState, _buildDrainingState',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Edit draft, then Cancel -> canvas diagram stays completely intact
+        //    AND unsaved draft is remembered on the next re-open.
+        const draftWithComment = '$partialDart\n// drafting helper...';
+        await tester.enterText(
+          find.byKey(const Key('hsm_import_dart_input')),
+          draftWithComment,
+        );
+        await tester.pump();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        expect(viewModel.scene?.title, 'caster-connection');
+        expect(viewModel.yamlSource, partialYaml);
+
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pumpAndSettle();
+        final draftInput = tester.widget<TextField>(
+          find.byKey(const Key('hsm_import_dart_input')),
+        );
+        expect(draftInput.controller!.text, draftWithComment);
+
+        // 4. Append the missing builders and re-import -> graph updates cleanly
+        //    and missing-helper warnings disappear.
+        const fullDart = '$partialDart$appendedHelpers';
+        fakeImporter.nextResult = const DartBlueprintImportResult(
+          yaml: '''
+machine: caster-connection
+initial: idle
+states:
+  idle:
+    on:
+      start: active
+  active:
+    initial: connecting
+    states:
+      connecting: {}
+  draining: {}
+  terminated:
+    type: terminate
+''',
+        );
+        await tester.enterText(
+          find.byKey(const Key('hsm_import_dart_input')),
+          fullDart,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('hsm_import_dart_submit')));
+        await tester.pumpAndSettle();
+
+        expect(viewModel.scene?.title, 'caster-connection');
+        expect(viewModel.yamlSource, contains('connecting:'));
+        expect(viewModel.importWarnings, isEmpty);
+        expect(viewModel.missingImportBuilders, isEmpty);
+        expect(viewModel.lastImportedDartSource, fullDart);
+
+        // 5. Re-open and click Clear -> empties editor buffer without disturbing
+        //    the active canvas diagram.
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('hsm_import_dart_missing_callout')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('hsm_import_dart_clear')));
+        await tester.pump();
+        final clearedInput = tester.widget<TextField>(
+          find.byKey(const Key('hsm_import_dart_input')),
+        );
+        expect(clearedInput.controller!.text, isEmpty);
+        expect(viewModel.lastImportedDartSource, isNull);
+        expect(viewModel.scene?.title, 'caster-connection');
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // 6. Switching to a built-in preset clears any stale Dart import buffer.
+        viewModel.updateDartImportDraft(fullDart);
+        viewModel.selectPreset('kitchen_sink');
+        await tester.pumpAndSettle();
+        expect(viewModel.lastImportedDartSource, isNull);
+        expect(viewModel.dartImportDraft, isEmpty);
+        expect(viewModel.importWarnings, isEmpty);
+        expect(viewModel.missingImportBuilders, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'StudioSyntaxTextController memoizes (text, style, epoch) across cursor moves',
+      (tester) async {
+        var buildCalls = 0;
+        var epoch = 0;
+        final controller = StudioSyntaxTextController(
+          text: 'final x = 1;',
+          cacheEpoch: () => epoch,
+          buildSpan: (src, style) {
+            buildCalls++;
+            return TextSpan(text: src, style: style);
+          },
+        );
+        addTearDown(controller.dispose);
+
+        late BuildContext capturedContext;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                capturedContext = context;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        const styleA = TextStyle(fontFamily: 'HsmMono', fontSize: 12);
+        const styleB = TextStyle(fontFamily: 'HsmMono', fontSize: 14);
+
+        final span1 = controller.buildTextSpan(
+          context: capturedContext,
+          style: styleA,
+          withComposing: false,
+        );
+        expect(buildCalls, 1);
+
+        // Moving cursor without editing text reuses the exact cached TextSpan.
+        controller.selection = const TextSelection.collapsed(offset: 5);
+        final span2 = controller.buildTextSpan(
+          context: capturedContext,
+          style: styleA,
+          withComposing: false,
+        );
+        expect(identical(span2, span1), isTrue);
+        expect(buildCalls, 1);
+
+        // Changing style invalidates memoization.
+        final span3 = controller.buildTextSpan(
+          context: capturedContext,
+          style: styleB,
+          withComposing: false,
+        );
+        expect(identical(span3, span1), isFalse);
+        expect(buildCalls, 2);
+
+        // Changing epoch (e.g. async grammar load completed) invalidates cache.
+        epoch = 1;
+        controller.buildTextSpan(
+          context: capturedContext,
+          style: styleB,
+          withComposing: false,
+        );
+        expect(buildCalls, 3);
+
+        // Editing text invalidates cache.
+        controller.text = 'final y = 2;';
+        controller.buildTextSpan(
+          context: capturedContext,
+          style: styleB,
+          withComposing: false,
+        );
+        expect(buildCalls, 4);
+      },
+    );
+
+    testWidgets(
+      'Import Dart and Export Dart fall back gracefully before syntax_highlight init and render colored Dart spans once loaded',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        StudioHighlighter.resetForTesting();
+        expect(StudioHighlighter.dart, isNull);
+        expect(StudioHighlighter.yaml, isNull);
+
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: _FakeExportService(),
+          storage: MemoryStudioStorage(),
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 1. Open Export Dart BEFORE async syntax_highlight init completes:
+        //    must render cleanly with unhighlighted monospace fallback.
+        await tester.tap(find.byKey(const Key('hsm_export_dart')));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('hsm_export_dart_dialog')), findsOneWidget);
+        final fallbackExport = tester.widget<SelectableText>(
+          find.byKey(const Key('hsm_export_dart_code')),
+        );
+        expect(
+          fallbackExport.textSpan!.toPlainText(),
+          contains('enum DeploymentWorkflowState'),
+        );
+
+        // Complete async initialization for ['yaml', 'dart'] and pump ->
+        // Export Dart upgrades automatically to multi-color highlighted spans.
+        await tester.runAsync(StudioHighlighter.ensureLoaded);
+        await tester.pumpAndSettle();
+        expect(StudioHighlighter.yaml, isNotNull);
+        expect(StudioHighlighter.dart, isNotNull);
+
+        final highlightedExport = tester.widget<SelectableText>(
+          find.byKey(const Key('hsm_export_dart_code')),
+        );
+        final exportColors = _collectSpanColors(highlightedExport.textSpan!);
+        expect(
+          exportColors.length,
+          greaterThanOrEqualTo(3),
+          reason:
+              'Expected multi-color Dart syntax spans in Export Dart dialog, '
+              'got colors: $exportColors',
+        );
+        expect(
+          highlightedExport.textSpan!.toPlainText(),
+          contains('enum DeploymentWorkflowState'),
+        );
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        // 2. Reset highlighter and open Import Dart synchronously before init
+        //    completes -> zero crashes, plain fallback first, then highlighted.
+        StudioHighlighter.resetForTesting();
+        viewModel.updateDartImportDraft(
+          "// comment\nfinal bp = MachineBlueprint<S, E>(name: 'Demo', root: .composite(id: .a));",
+        );
+
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('hsm_import_dart_dialog')), findsOneWidget);
+
+        final importField = tester.widget<TextField>(
+          find.byKey(const Key('hsm_import_dart_input')),
+        );
+        final importController = importField.controller!;
+        expect(importController, isA<StudioSyntaxTextController>());
+
+        // Complete async Dart grammar init -> Import Dart controller builds
+        // multi-color Dart spans and memoizes across cursor movement.
+        await tester.runAsync(StudioHighlighter.ensureLoaded);
+        await tester.pumpAndSettle();
+
+        final importElement = tester.element(
+          find.byKey(const Key('hsm_import_dart_input')),
+        );
+        final spanBeforeMove = importController.buildTextSpan(
+          context: importElement,
+          style: importField.style,
+          withComposing: false,
+        );
+        final importColors = _collectSpanColors(spanBeforeMove);
+        expect(
+          importColors.length,
+          greaterThanOrEqualTo(3),
+          reason:
+              'Expected multi-color Dart syntax spans in Import Dart editor, '
+              'got colors: $importColors',
+        );
+        expect(spanBeforeMove.toPlainText(), importController.text);
+
+        importController.selection = const TextSelection.collapsed(offset: 12);
+        final spanAfterMove = importController.buildTextSpan(
+          context: importElement,
+          style: importField.style,
+          withComposing: false,
+        );
+        expect(identical(spanAfterMove, spanBeforeMove), isTrue);
+      },
+    );
   });
+}
+
+Set<Color> _collectSpanColors(InlineSpan span) {
+  final colors = <Color>{};
+  void visit(InlineSpan node) {
+    if (node is TextSpan) {
+      if (node.style?.color case final c?) {
+        colors.add(c);
+      }
+      if (node.children case final children?) {
+        for (final child in children) {
+          visit(child);
+        }
+      }
+    }
+  }
+
+  visit(span);
+  return colors;
 }
 
 String _findHsmPackageRoot() {
