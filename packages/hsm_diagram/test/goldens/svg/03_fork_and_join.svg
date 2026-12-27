@@ -192,12 +192,12 @@
       <path d="M 544 378 C 611.2 378, 636.8 472, 704 472" fill="none" stroke="#6ea8fe" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g class="hsm-wire" data-wire-id="w5" data-chain="chain_5">
-      <path d="M 862 314 C 923.32 314, 946.68 352, 1008 352" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 862 314 C 923.32 314, 946.68 352, 1008 352" fill="none" stroke="#c678dd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 3.5"/>
+      <path d="M 862 314 C 884 314, 906 314, 928 314 C 961.6 314, 974.4 352, 1008 352" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 862 314 C 884 314, 906 314, 928 314 C 961.6 314, 974.4 352, 1008 352" fill="none" stroke="#c678dd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 3.5"/>
     </g>
     <g class="hsm-wire" data-wire-id="w7" data-chain="chain_7">
-      <path d="M 862 474 C 923.32 474, 946.68 362, 1008 362" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M 862 474 C 923.32 474, 946.68 362, 1008 362" fill="none" stroke="#c678dd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 3.5"/>
+      <path d="M 862 474 C 884 474, 906 474, 928 474 C 961.6 474, 974.4 362, 1008 362" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 862 474 C 884 474, 906 474, 928 474 C 961.6 474, 974.4 362, 1008 362" fill="none" stroke="#c678dd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 3.5"/>
     </g>
     <g class="hsm-wire" data-wire-id="w8" data-chain="chain_8">
       <path d="M 1296 354 C 1329.6 354, 1342.4 304, 1376 304" fill="none" stroke="#1b1d20" stroke-width="4.7" stroke-opacity="0.72" stroke-linecap="round" stroke-linejoin="round"/>

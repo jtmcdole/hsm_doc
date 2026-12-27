@@ -122,16 +122,12 @@ final class HandlerRow {
   final bool isInternal;
 
   /// Whether this row is a downward `local` transition targeting a descendant
-  /// (rendered left-aligned with a left-edge hollow ring `◎`).
+  /// inside the owning container (routed via the inner-right gutter with a
+  /// right-edge hollow ring `◎`).
   final bool isDownwardLocal;
 
-  /// Horizontal inset from `[CardBox.rect].left` where a downward-local `◎`
-  /// socket and pill start (clears any left-wall `EntryPoint` pills when
-  /// present).
-  final double downwardLocalX;
-
   /// Horizontal inset from `[CardBox.rect].left` where a shrink-fit internal
-  /// transition pill starts (indented past any downward-local interior lane).
+  /// transition pill starts.
   final double internalLeftX;
 
   /// Whether this row is a relative time-triggered (`after`) timer row
@@ -161,7 +157,6 @@ final class HandlerRow {
     this.action,
     this.isInternal = false,
     this.isDownwardLocal = false,
-    this.downwardLocalX = 44,
     this.internalLeftX = 10,
     this.isAfter = false,
     this.edgeKind = .local,
@@ -178,7 +173,6 @@ final class HandlerRow {
     action: action,
     isInternal: isInternal,
     isDownwardLocal: isDownwardLocal,
-    downwardLocalX: downwardLocalX,
     internalLeftX: internalLeftX,
     isAfter: isAfter,
     edgeKind: edgeKind,

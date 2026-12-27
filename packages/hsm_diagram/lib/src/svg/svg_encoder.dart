@@ -466,12 +466,20 @@ final class SvgEncoder {
       'stroke="${ScenePalette.cardBorder}" stroke-opacity="0.55" '
       'stroke-width="1"/>',
     );
+    if (!card.isLeaf &&
+        !card.collapsed &&
+        strip.bottom < card.rect.bottom - 0.5) {
+      buf.writeln(
+        '      <line x1="${_fmt(strip.left)}" y1="${_fmt(strip.bottom)}" '
+        'x2="${_fmt(strip.right)}" y2="${_fmt(strip.bottom)}" '
+        'stroke="${ScenePalette.cardBorder}" stroke-opacity="0.55" '
+        'stroke-width="1"/>',
+      );
+    }
 
     for (final row in card.handlerRows) {
       if (row.isInternal) {
         _writeInternalHandlerRow(buf, row);
-      } else if (row.isDownwardLocal) {
-        _writeDownwardLocalHandlerRow(buf, row);
       } else {
         _writeOutgoingHandlerRow(buf, row);
       }
@@ -521,51 +529,12 @@ final class SvgEncoder {
     );
   }
 
-  void _writeDownwardLocalHandlerRow(StringBuffer buf, HandlerRow row) {
-    final textW = _measureHandlerTextWidth(row);
-    final iconExtra = row.isAfter ? 15.0 : 0.0;
-    final pillX = row.rect.left + row.downwardLocalX;
-    final maxW = math.max(40.0, row.rect.width - row.downwardLocalX - 10);
-    final pillW = math.min(maxW, math.max(44.0, textW + iconExtra + 18));
-    final pillY = row.rect.top + 2;
-    final pillH = row.rect.height - 4;
-
-    buf.writeln(
-      '      <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
-      'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
-      'fill="${ScenePalette.outgoingPillSurface}" stroke="${row.color}" '
-      'stroke-opacity="0.5" stroke-width="1"/>',
-    );
-
-    var textX = pillX + 10;
-    if (row.isAfter) {
-      _writeVectorIcon(
-        buf,
-        .afterClock,
-        x: textX,
-        y: row.rect.centerY - 5.5,
-        color: row.color,
-        size: 11,
-      );
-      textX += 15;
-    }
-    final spans = _handlerSpans(row, includeInternalPrefix: false);
-    buf.writeln(
-      '      <text x="${_fmt(textX)}" y="${_fmt(row.rect.centerY)}" '
-      'font-family="$_monoFont" font-size="10.8" '
-      'fill="${ScenePalette.titleText}" dominant-baseline="central">'
-      '$spans</text>',
-    );
-  }
-
   void _writeOutgoingHandlerRow(StringBuffer buf, HandlerRow row) {
     final textW = _measureHandlerTextWidth(row);
     final iconExtra = row.isAfter ? 15.0 : 0.0;
     final rightEdge = row.rect.right - (row.edgeKind == .local ? 11 : 9);
-    final pillW = math.min(
-      row.rect.width - 18,
-      math.max(36.0, textW + iconExtra + 14),
-    );
+    final maxW = math.max(36.0, row.rect.width - 18);
+    final pillW = math.min(maxW, math.max(36.0, textW + iconExtra + 14));
     final pillX = rightEdge - pillW;
     final pillY = row.rect.top + 2;
     final pillH = row.rect.height - 4;
@@ -574,7 +543,8 @@ final class SvgEncoder {
       '      <rect x="${_fmt(pillX)}" y="${_fmt(pillY)}" '
       'width="${_fmt(pillW)}" height="${_fmt(pillH)}" rx="4" '
       'fill="${ScenePalette.outgoingPillSurface}" stroke="${row.color}" '
-      'stroke-opacity="0.35" stroke-width="1"/>',
+      'stroke-opacity="${row.isDownwardLocal ? '0.5' : '0.35'}" '
+      'stroke-width="1"/>',
     );
 
     if (row.isAfter) {

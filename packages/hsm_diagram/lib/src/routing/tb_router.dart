@@ -334,6 +334,7 @@ final class TbWireRouter {
         contentRight: contentRight,
         srcXById: srcXById,
         dstXById: dstXById,
+        obstacles: obstacles,
       );
       drafts.add(
         _TbDraftWire(
@@ -360,6 +361,19 @@ final class TbWireRouter {
       req.fromRank < rowCount - 1 &&
       req.toRank == req.fromRank + 1;
 
+  double? _sourceWallExitX(RouteRequest req, List<RouteObstacle> obstacles) {
+    if (_isSpecialLocal(req) || req.isStartMarker || req.isEntrySubStub) {
+      return null;
+    }
+    for (final obs in obstacles) {
+      if (obs.cardId == req.fromCardId &&
+          obs.rect.right - req.fromPos.x > 4.0) {
+        return obs.rect.right;
+      }
+    }
+    return null;
+  }
+
   bool _canUseDirectCaseA(RouteRequest req, List<RouteObstacle> obstacles) {
     if (req.isBackEdge) return false;
     final isBorderPort =
@@ -369,11 +383,15 @@ final class TbWireRouter {
         req.fromSocketId.startsWith('epb:') ||
         req.fromSocketId.startsWith('histH');
     final minDx = isBorderPort ? 32.0 : 56.0;
-    final dx = req.toPos.x - req.fromPos.x;
+    final wallExitX = _sourceWallExitX(req, obstacles);
+    final curveStart = wallExitX != null
+        ? Vec2(wallExitX, req.fromPos.y)
+        : req.fromPos;
+    final dx = req.toPos.x - curveStart.x;
     if (dx < minDx) return false;
 
     final curve = _directSCurve(
-      req.fromPos,
+      curveStart,
       req.isHistoryTarget
           ? Vec2(req.toPos.x - _historyLeftEdgeInset, req.toPos.y)
           : req.toPos,
@@ -595,6 +613,7 @@ final class TbWireRouter {
       requests: requests,
       routes: routes,
       obstacles: obstacles,
+      includeCardEdgeDepartures: true,
     );
     final westPlaced = _seedPenetratingWestTracks(
       requests: requests,
@@ -681,23 +700,31 @@ final class TbWireRouter {
     required List<RouteRequest> requests,
     required Map<String, _TbRoutePlan> routes,
     required List<RouteObstacle> obstacles,
+    bool includeCardEdgeDepartures = false,
   }) {
     final obsById = {for (final o in obstacles) o.cardId: o};
-    final countByCard = <String, int>{};
+    final byCard = <String, List<RouteRequest>>{};
     for (final req in requests) {
       if (!_usesSideDeparture(routes[req.id])) continue;
-      final obs = obsById[req.fromCardId];
-      if (obs != null && req.fromPos.x < obs.rect.right - 4.0) {
-        countByCard[req.fromCardId] = (countByCard[req.fromCardId] ?? 0) + 1;
-      }
+      (byCard[req.fromCardId] ??= []).add(req);
     }
     final seeded = <_PlacedVertTrack>[];
-    for (final MapEntry(key: cardId, value: count) in countByCard.entries) {
-      final obs = obsById[cardId]!;
-      for (var i = 0; i < count; i++) {
-        final laneX =
-            obs.rect.right + _containerCrossStub + i * metrics.trackSpacing;
-        seeded.add(_PlacedVertTrack(laneX, obs.rect.top, obs.rect.bottom + 16));
+    for (final MapEntry(key: cardId, value: list) in byCard.entries) {
+      final obs = obsById[cardId];
+      if (obs == null) continue;
+      final cardHasContainerExit = list.any(
+        (r) => r.fromPos.x < obs.rect.right - 4.0,
+      );
+      if (!cardHasContainerExit && !includeCardEdgeDepartures) continue;
+      list.sort((a, b) => b.fromPos.y.compareTo(a.fromPos.y));
+      final baseOffset = cardHasContainerExit ? _containerCrossStub : 20.0;
+      for (var i = 0; i < list.length; i++) {
+        final req = list[i];
+        final exitsContainer = req.fromPos.x < obs.rect.right - 4.0;
+        final anchorX = exitsContainer ? obs.rect.right : req.fromPos.x;
+        final laneX = anchorX + baseOffset + i * metrics.trackSpacing;
+        final minY = exitsContainer ? obs.rect.top : req.fromPos.y;
+        seeded.add(_PlacedVertTrack(laneX, minY, obs.rect.bottom + 16));
       }
     }
     return seeded;
@@ -967,6 +994,9 @@ final class TbWireRouter {
     );
     for (final MapEntry(key: cardId, value: list) in byCard.entries) {
       final obs = obsById[cardId];
+      final cardHasContainerExit =
+          obs != null && list.any((r) => r.fromPos.x < obs.rect.right - 4.0);
+      final baseOffset = cardHasContainerExit ? _containerCrossStub : 20.0;
       // Lower East sockets peel off innermost (closest to card) to avoid
       // crossing higher East sockets wrapping down on the outside.
       list.sort((a, b) => b.fromPos.y.compareTo(a.fromPos.y));
@@ -975,7 +1005,6 @@ final class TbWireRouter {
         final exitsContainer =
             obs != null && req.fromPos.x < obs.rect.right - 4.0;
         final anchorX = exitsContainer ? obs.rect.right : req.fromPos.x;
-        final baseOffset = exitsContainer ? _containerCrossStub : 20.0;
         out[req.id] = anchorX + baseOffset + i * metrics.trackSpacing;
       }
     }
@@ -1088,6 +1117,7 @@ final class TbWireRouter {
   }) {
     final grouped = <String, List<RouteRequest>>{};
     for (final req in requests) {
+      if (req.hasEnteredSuffix) continue;
       final sock = socketsById[req.toSocketId];
       if (sock != null &&
           sock.shape == .intakePillBar &&
@@ -1120,6 +1150,10 @@ final class TbWireRouter {
     TbCorridorPlan plan,
     Map<String, double> dstXById,
   ) {
+    if (req.isDownwardLocal) {
+      final dropX = req.downwardDropX ?? req.fromPos.x;
+      return -100_000.0 - dropX;
+    }
     final route = plan._routes[req.id];
     if (route == null || route.kind == .direct) return req.fromPos.y;
     final dstX = dstXById[req.id] ?? 0.0;
@@ -1143,6 +1177,7 @@ final class TbWireRouter {
     required double contentRight,
     required Map<String, double> srcXById,
     required Map<String, double> dstXById,
+    required List<RouteObstacle> obstacles,
   }) {
     if (req.isCrownInitial) {
       final dx = math.max(8.0, toPos.x - req.fromPos.x);
@@ -1156,8 +1191,7 @@ final class TbWireRouter {
       return ([seg], seg.pointAt(0.5));
     }
     if (req.isDownwardLocal) {
-      final segs = _buildDownwardLocal(req.fromPos, toPos);
-      return (segs, segs[1].pointAt(0.5));
+      return _buildDownwardLocal(req, toPos);
     }
     if (req.isUpwardLocal) {
       final segs = _buildUpwardLocal(req.fromPos, toPos, contentRight + 24);
@@ -1168,8 +1202,12 @@ final class TbWireRouter {
         ? Vec2(toPos.x - _historyLeftEdgeInset, toPos.y)
         : toPos;
     if (route == null || route.kind == .direct) {
-      final seg = _directSCurve(req.fromPos, endTarget);
-      return ([seg], seg.pointAt(0.5));
+      final wallExitX = _sourceWallExitX(req, obstacles);
+      final leadIn = wallExitX != null && wallExitX > req.fromPos.x + 0.5
+          ? CubicSegment.line(req.fromPos, Vec2(wallExitX, req.fromPos.y))
+          : null;
+      final seg = _directSCurve(leadIn?.p3 ?? req.fromPos, endTarget);
+      return ([?leadIn, seg], seg.pointAt(0.5));
     }
 
     final srcX = srcXById[req.id] ?? (req.fromPos.x + 24.0);
@@ -1328,6 +1366,9 @@ final class TbWireRouter {
   /// Converts an orthogonal polyline into C1-continuous cubic segments with
   /// exact circular `R = 16–24px` quarter-circle fillets at every 90-degree
   /// corner.
+  List<CubicSegment> buildRoundedOrthogonal(List<Vec2> rawPoints) =>
+      _buildRoundedOrthogonal(rawPoints);
+
   List<CubicSegment> _buildRoundedOrthogonal(List<Vec2> rawPoints) {
     final pts = _simplifyCollinear(rawPoints);
     if (pts.length < 2) return const [];
@@ -1423,20 +1464,20 @@ final class TbWireRouter {
     );
   }
 
-  List<CubicSegment> _buildDownwardLocal(Vec2 from, Vec2 to) {
-    final alleyX = math.max(
-      14.0,
-      math.min(
-        from.x - metrics.minSocketTangent,
-        to.x - metrics.minSocketTangent,
-      ),
-    );
-    return _buildRoundedOrthogonal([
+  (List<CubicSegment>, Vec2) _buildDownwardLocal(RouteRequest req, Vec2 to) {
+    final from = req.fromPos;
+    final laneX = req.downwardLaneX ?? (from.x + metrics.minSocketTangent);
+    final cutY = req.downwardCutY ?? (math.min(from.y, to.y) - 16.0);
+    final dropX = req.downwardDropX ?? (to.x - metrics.minSocketTangent);
+    final segs = _buildRoundedOrthogonal([
       from,
-      Vec2(alleyX, from.y),
-      Vec2(alleyX, to.y),
+      Vec2(laneX, from.y),
+      Vec2(laneX, cutY),
+      Vec2(dropX, cutY),
+      Vec2(dropX, to.y),
       to,
     ]);
+    return (segs, Vec2((laneX + dropX) / 2, cutY));
   }
 
   List<CubicSegment> _buildUpwardLocal(Vec2 from, Vec2 to, double rightAlleyX) {

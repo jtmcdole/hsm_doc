@@ -626,19 +626,27 @@ final class ScenePainter extends CustomPainter {
       rect,
       Paint()..color = _parseHex(ScenePalette.handlerSurface),
     );
+    final dividerPaint = Paint()
+      ..color = _parseHex(ScenePalette.cardBorder).withValues(alpha: 0.55)
+      ..strokeWidth = 1;
     canvas.drawLine(
       Offset(rect.left, rect.top),
       Offset(rect.right, rect.top),
-      Paint()
-        ..color = _parseHex(ScenePalette.cardBorder).withValues(alpha: 0.55)
-        ..strokeWidth = 1,
+      dividerPaint,
     );
+    if (!card.isLeaf &&
+        !card.collapsed &&
+        strip.bottom < card.rect.bottom - 0.5) {
+      canvas.drawLine(
+        Offset(rect.left, rect.bottom),
+        Offset(rect.right, rect.bottom),
+        dividerPaint,
+      );
+    }
 
     for (final row in card.handlerRows) {
       if (row.isInternal) {
         _paintInternalHandlerRow(canvas, row);
-      } else if (row.isDownwardLocal) {
-        _paintDownwardLocalHandlerRow(canvas, row);
       } else {
         _paintOutgoingHandlerRow(canvas, row);
       }
@@ -691,53 +699,12 @@ final class ScenePainter extends CustomPainter {
     tp.paint(canvas, Offset(textX, row.rect.centerY - tp.height / 2));
   }
 
-  void _paintDownwardLocalHandlerRow(Canvas canvas, HandlerRow row) {
-    final tp = _handlerTextPainter(row, includeInternalPrefix: false);
-    final iconExtra = row.isAfter ? 15.0 : 0.0;
-    final pillX = row.rect.left + row.downwardLocalX;
-    final maxW = math.max(40.0, row.rect.width - row.downwardLocalX - 10);
-    final pillW = math.min(maxW, math.max(44.0, tp.width + iconExtra + 18));
-    final pillRect = Rect.fromLTWH(
-      pillX,
-      row.rect.top + 2,
-      pillW,
-      row.rect.height - 4,
-    );
-    final pill = RRect.fromRectAndRadius(pillRect, const Radius.circular(4));
-    canvas.drawRRect(
-      pill,
-      Paint()..color = _parseHex(ScenePalette.outgoingPillSurface),
-    );
-    canvas.drawRRect(
-      pill,
-      Paint()
-        ..color = _parseHex(row.color).withValues(alpha: 0.5)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-
-    var textX = pillX + 10;
-    if (row.isAfter) {
-      _paintVectorIcon(
-        canvas,
-        .afterClock,
-        offset: Offset(textX, row.rect.centerY - 5.5),
-        color: _parseHex(row.color),
-        size: 11,
-      );
-      textX += 15;
-    }
-    tp.paint(canvas, Offset(textX, row.rect.centerY - tp.height / 2));
-  }
-
   void _paintOutgoingHandlerRow(Canvas canvas, HandlerRow row) {
     final tp = _handlerTextPainter(row, includeInternalPrefix: false);
     final iconExtra = row.isAfter ? 15.0 : 0.0;
     final rightEdge = row.rect.right - (row.edgeKind == .local ? 11 : 9);
-    final pillW = math.min(
-      row.rect.width - 18,
-      math.max(36.0, tp.width + iconExtra + 14),
-    );
+    final maxW = math.max(36.0, row.rect.width - 18);
+    final pillW = math.min(maxW, math.max(36.0, tp.width + iconExtra + 14));
     final pillRect = Rect.fromLTWH(
       rightEdge - pillW,
       row.rect.top + 2,
@@ -752,7 +719,9 @@ final class ScenePainter extends CustomPainter {
     canvas.drawRRect(
       pill,
       Paint()
-        ..color = _parseHex(row.color).withValues(alpha: 0.35)
+        ..color = _parseHex(
+          row.color,
+        ).withValues(alpha: row.isDownwardLocal ? 0.5 : 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
