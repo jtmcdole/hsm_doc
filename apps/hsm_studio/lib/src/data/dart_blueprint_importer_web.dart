@@ -272,10 +272,18 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
 
     // Compile & execute inside the console sandbox now that analysis is clean.
     onProgress?.call('Compiling & executing blueprint.toHsmYaml()...');
-    final execution = await _executeExtract(ws);
+    final nullStubbedHelpers = _preprocessor.extractNullStubbedHelperNames(
+      appliedStubs,
+    );
+    final execution = await _executeExtract(
+      ws,
+      stubbedHelpers: nullStubbedHelpers,
+    );
     if (execution.yaml != null) {
       return DartBlueprintImportResult(
         yaml: execution.yaml,
+        warnings: prepared.warnings,
+        missingBuilders: prepared.missingBuilders,
         synthesizedStubs: appliedStubs,
         dartVersion: _dartVersion,
       );
@@ -289,8 +297,9 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
   }
 
   Future<({String? yaml, List<String> errors})> _executeExtract(
-    Workspace ws,
-  ) async {
+    Workspace ws, {
+    List<String> stubbedHelpers = const [],
+  }) async {
     final host = _ensureSandboxHost();
     SandboxedIframe? iframe;
     Sandbox? sandbox;
@@ -325,32 +334,80 @@ final class _WebDartBlueprintImporter implements DartBlueprintImporter {
       if (yaml.trim().isNotEmpty) {
         return (yaml: yaml, errors: const <String>[]);
       }
+      if (runtimeErrors.isNotEmpty) {
+        return (
+          yaml: null,
+          errors: _translateRuntimeErrors(runtimeErrors, stubbedHelpers),
+        );
+      }
+      final rawOutput = '$output'.trim();
+      final translatedOutput = rawOutput.isEmpty
+          ? null
+          : _preprocessor.formatSandboxRuntimeError(
+              rawOutput,
+              stubbedHelpers: stubbedHelpers,
+            );
       return (
         yaml: null,
-        errors: runtimeErrors.isNotEmpty
-            ? runtimeErrors
-            : [
-                'Sandbox finished without printing `.hsm.yaml` output.',
-                if ('$output'.trim().isNotEmpty) '$output'.trim(),
-              ],
+        errors: [
+          if (translatedOutput != null)
+            translatedOutput
+          else ...[
+            'Sandbox finished without printing `.hsm.yaml` output.',
+            if (rawOutput.isNotEmpty) rawOutput,
+          ],
+        ],
       );
     } on CompilationFailedException catch (e) {
       return (yaml: null, errors: _formatCompilationError(e));
     } on DartPadException catch (e) {
+      final friendly = _preprocessor.formatSandboxRuntimeError(
+        e.message,
+        stubbedHelpers: stubbedHelpers,
+      );
       return (
         yaml: null,
-        errors: ['[Compile/Execute (bin/__extract.dart)] ${e.message}'],
+        errors: [
+          friendly ?? '[Compile/Execute (bin/__extract.dart)] ${e.message}',
+        ],
       );
     } on Object catch (e) {
+      final friendly = _preprocessor.formatSandboxRuntimeError(
+        '$e',
+        stubbedHelpers: stubbedHelpers,
+      );
       return (
         yaml: null,
-        errors: ['[Compile/Execute (bin/__extract.dart)] Unexpected error: $e'],
+        errors: [
+          friendly ??
+              '[Compile/Execute (bin/__extract.dart)] Unexpected error: $e',
+        ],
       );
     } finally {
       await sub?.cancel();
       await sandbox?.close();
       await iframe?.close();
     }
+  }
+
+  List<String> _translateRuntimeErrors(
+    List<String> rawErrors,
+    List<String> stubbedHelpers,
+  ) {
+    final result = <String>[];
+    final seen = <String>{};
+    for (final raw in rawErrors) {
+      final friendly =
+          _preprocessor.formatSandboxRuntimeError(
+            raw,
+            stubbedHelpers: stubbedHelpers,
+          ) ??
+          raw;
+      if (seen.add(friendly)) {
+        result.add(friendly);
+      }
+    }
+    return result;
   }
 
   List<String> _formatCompilationError(CompilationFailedException error) {

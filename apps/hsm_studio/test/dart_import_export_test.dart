@@ -203,18 +203,14 @@ lib/__user_blueprint.dart:26:26: Error: Undefined name 'kSessionTimeout'.
         expect(stubs, contains('enum SessionEntry { warm }'));
         expect(
           stubs,
-          contains(
-            'const Duration kSessionTimeout = Duration(milliseconds: 100);',
-          ),
+          contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
         );
 
         final pass2Source = prepared.withSameLibraryStubs(stubs!);
         expect(pass2Source, contains('enum SessionEntry { warm }'));
         expect(
           pass2Source,
-          contains(
-            'const Duration kSessionTimeout = Duration(milliseconds: 100);',
-          ),
+          contains('const Duration kSessionTimeout = Duration(seconds: 1);'),
         );
       },
     );
@@ -963,6 +959,433 @@ dependencies:
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
+
+    test(
+      'derives clean placeholder state IDs and translates runtime blueprint null TypeErrors',
+      () {
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildIdleState'),
+          'idle',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildActiveState'),
+          'active',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildDrainingState'),
+          'draining',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildRegistrationRegion'),
+          'registration',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('createAuthSubtree'),
+          'auth',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('makeRetryBlueprint'),
+          'retry',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('getFallbackNode'),
+          'fallback',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('buildState'),
+          'buildState',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildDefaultState'),
+          'defaultState',
+        );
+        expect(
+          preprocessor.derivePlaceholderStateId('_buildHTTPClientState'),
+          'httpClient',
+        );
+
+        final translatedState = preprocessor.formatSandboxRuntimeError(
+          "[Compile/Execute (bin/__extract.dart)] TypeError: null: type 'Null' "
+          "is not a subtype of type 'PortBasicBlueprint<_CasterHsmState, "
+          "CasterLifecycleEvent, Enum, Enum>'",
+          stubbedHelpers: const ['_buildIdleState', '_buildActiveState'],
+        );
+        expect(translatedState, isNotNull);
+        expect(translatedState, contains('state blueprint'));
+        expect(translatedState, contains('PortBasicBlueprint'));
+        expect(translatedState, contains('_buildIdleState'));
+        expect(translatedState, contains('_buildActiveState'));
+
+        final translatedTrans = preprocessor.formatSandboxRuntimeError(
+          "TypeError: null: type 'Null' is not a subtype of type "
+          "'TransitionBlueprint<S, E>'",
+        );
+        expect(translatedTrans, isNotNull);
+        expect(translatedTrans, contains('transition blueprint'));
+
+        expect(
+          preprocessor.formatSandboxRuntimeError('Some unrelated exception'),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'preserves conditional after: timers (case final x? when dur > Duration.zero) and collection-if bool branches in caster-connection',
+      () async {
+        const bareCasterSnippet = '''
+final blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+  name: 'caster-connection',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      _buildIdleState(),
+      _buildActiveState(),
+      if (_enableDiagnostics) .composite(id: .diagnostics),
+      .terminate(id: .terminated),
+    ],
+  ),
+);
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildIdleState() =>
+    .composite(
+      id: .idle,
+      on: {
+        .start: .to(target: .active, kind: .external),
+      },
+    );
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildActiveState() =>
+    .composite(
+      id: .active,
+      initial: .connecting,
+      children: [
+        _buildConnectingState(),
+        .composite(id: .streaming),
+      ],
+    );
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildConnectingState() =>
+    .composite(
+      id: .connecting,
+      after: [
+        if (_onAuthTimeout case final onAuthTimeout?
+            when _authTimeout > Duration.zero)
+          .to(
+            duration: _authTimeout,
+            action: () => onAuthTimeout(_connectEpoch),
+          ),
+        if (_enableHeartbeat)
+          .to(
+            duration: _heartbeatInterval,
+            action: _sendHeartbeat,
+          ),
+      ],
+      on: {
+        .authenticated: .to(target: .streaming, kind: .external),
+      },
+    );
+''';
+
+        const hostClassCasterFile = '''
+class CasterConnection {
+  final void Function(int epoch)? _onAuthTimeout;
+  final Duration _authTimeout;
+  final Duration _heartbeatInterval;
+  final bool _enableHeartbeat;
+  final bool _enableDiagnostics;
+  int _connectEpoch = 0;
+
+  CasterConnection({
+    void Function(int epoch)? onAuthTimeout,
+    Duration authTimeout = const Duration(seconds: 5),
+    Duration heartbeatInterval = const Duration(seconds: 15),
+    bool enableHeartbeat = true,
+    bool enableDiagnostics = false,
+  })  : _onAuthTimeout = onAuthTimeout,
+        _authTimeout = authTimeout,
+        _heartbeatInterval = heartbeatInterval,
+        _enableHeartbeat = enableHeartbeat,
+        _enableDiagnostics = enableDiagnostics;
+
+  late final _blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+    name: 'caster-connection',
+    root: .composite(
+      id: .root,
+      initial: .idle,
+      children: [
+        _buildIdleState(),
+        _buildActiveState(),
+        if (_enableDiagnostics) .composite(id: .diagnostics),
+        .terminate(id: .terminated),
+      ],
+    ),
+  );
+
+  BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildIdleState() =>
+      .composite(
+        id: .idle,
+        on: {
+          .start: .to(target: .active, kind: .external),
+        },
+      );
+
+  BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildActiveState() =>
+      .composite(
+        id: .active,
+        initial: .connecting,
+        children: [
+          _buildConnectingState(),
+          .composite(id: .streaming),
+        ],
+      );
+
+  BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildConnectingState() =>
+      .composite(
+        id: .connecting,
+        after: [
+          if (_onAuthTimeout case final onAuthTimeout?
+              when _authTimeout > Duration.zero)
+            .to(
+              duration: _authTimeout,
+              action: () => onAuthTimeout(_connectEpoch),
+            ),
+          if (_enableHeartbeat)
+            .to(
+              duration: _heartbeatInterval,
+              action: _sendHeartbeat,
+            ),
+        ],
+        on: {
+          .authenticated: .to(target: .streaming, kind: .external),
+        },
+      );
+
+  void _sendHeartbeat() {}
+}
+''';
+
+        final hsmPkgRoot = _findHsmPackageRoot();
+        final dartBin = _findDartExecutable();
+        final tmpDir = Directory.systemTemp.createTempSync('hsm_caster_full_');
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        File('${tmpDir.path}/pubspec.yaml').writeAsStringSync('''
+name: hsm_import_sandbox
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  hierarchical_state_machine:
+    path: '$hsmPkgRoot'
+''');
+        final libDir = Directory('${tmpDir.path}/lib')..createSync();
+        final binDir = Directory('${tmpDir.path}/bin')..createSync();
+        File(
+          '${libDir.path}/__hsm_yaml_shim.dart',
+        ).writeAsStringSync(kHsmYamlShimSource);
+        File(
+          '${libDir.path}/__hsm_harness.dart',
+        ).writeAsStringSync(kHsmWorkerHarnessSource);
+        File(
+          '${binDir.path}/__extract.dart',
+        ).writeAsStringSync(kHsmWorkerExtractMainSource);
+
+        final pubGet = await Process.run(dartBin, [
+          'pub',
+          'get',
+          '--offline',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pubGet.exitCode,
+          0,
+          reason: '${pubGet.stdout}\n${pubGet.stderr}',
+        );
+
+        for (final entry in [
+          (label: 'bare snippet', code: bareCasterSnippet, expectsPass2: true),
+          (label: 'host class', code: hostClassCasterFile, expectsPass2: false),
+        ]) {
+          final prepared = preprocessor.prepare(entry.code);
+          expect(
+            prepared.missingBuilders,
+            isEmpty,
+            reason: '${entry.label} should have zero missing builders',
+          );
+          File(
+            '${libDir.path}/__user_blueprint.dart',
+          ).writeAsStringSync(prepared.userLibrarySource);
+
+          var analyze = await Process.run(dartBin, [
+            'analyze',
+            'lib/__user_blueprint.dart',
+            'bin/__extract.dart',
+          ], workingDirectory: tmpDir.path);
+
+          if (entry.expectsPass2) {
+            expect(analyze.exitCode, isNot(0));
+            final stubs = preprocessor.synthesizePass2Stubs(
+              prepared: prepared,
+              errorLog: '${analyze.stdout}\n${analyze.stderr}',
+            );
+            expect(stubs, isNotNull);
+            expect(stubs, contains('get _onAuthTimeout => hsmNoop;'));
+            expect(
+              stubs,
+              contains('const Duration _authTimeout = Duration(seconds:'),
+            );
+            expect(stubs, contains('const bool _enableHeartbeat = true;'));
+            expect(stubs, contains('const bool _enableDiagnostics = true;'));
+            final pass2Source = prepared.withSameLibraryStubs(stubs!);
+            File(
+              '${libDir.path}/__user_blueprint.dart',
+            ).writeAsStringSync(pass2Source);
+            analyze = await Process.run(dartBin, [
+              'analyze',
+              'lib/__user_blueprint.dart',
+              'bin/__extract.dart',
+            ], workingDirectory: tmpDir.path);
+          }
+
+          expect(
+            analyze.exitCode,
+            0,
+            reason:
+                '${entry.label} analysis failed:\n'
+                '${analyze.stdout}\n${analyze.stderr}\n'
+                '--- SOURCE ---\n'
+                '${File('${libDir.path}/__user_blueprint.dart').readAsStringSync()}',
+          );
+
+          final run = await Process.run(dartBin, [
+            'run',
+            'bin/__extract.dart',
+          ], workingDirectory: tmpDir.path);
+          expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+          final yaml = preprocessor.extractYamlFromConsole('${run.stdout}');
+          expect(yaml, isNotNull);
+          expect(yaml, contains('machine: caster-connection'));
+          expect(yaml, contains('after:'));
+          expect(yaml, contains('action: onAuthTimeout'));
+          expect(yaml, contains('action: _sendHeartbeat'));
+          expect(yaml, contains('diagnostics: {}'));
+          expect(const StudioAnalyzer().analyze(yaml!).hasErrors, isFalse);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'synthesizes placeholder composite states and warnings for partial caster-connection with missing child builders',
+      () async {
+        const partialCaster = '''
+final blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+  name: 'caster-connection',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      _buildIdleState(),
+      _buildActiveState(),
+      _buildDrainingState(),
+      .terminate(id: .terminated),
+    ],
+  ),
+);
+''';
+
+        final prepared = preprocessor.prepare(partialCaster);
+        expect(prepared.missingBuilders, [
+          '_buildIdleState',
+          '_buildActiveState',
+          '_buildDrainingState',
+        ]);
+        expect(prepared.warnings, hasLength(1));
+        expect(
+          prepared.warnings.single,
+          contains('_buildIdleState, _buildActiveState, _buildDrainingState'),
+        );
+        expect(
+          prepared.proactiveEnums['_CasterHsmState'],
+          containsAll(['root', 'idle', 'active', 'draining', 'terminated']),
+        );
+
+        final hsmPkgRoot = _findHsmPackageRoot();
+        final dartBin = _findDartExecutable();
+        final tmpDir = Directory.systemTemp.createTempSync(
+          'hsm_caster_partial_',
+        );
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        File('${tmpDir.path}/pubspec.yaml').writeAsStringSync('''
+name: hsm_import_sandbox
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  hierarchical_state_machine:
+    path: '$hsmPkgRoot'
+''');
+        final libDir = Directory('${tmpDir.path}/lib')..createSync();
+        final binDir = Directory('${tmpDir.path}/bin')..createSync();
+        File(
+          '${libDir.path}/__hsm_yaml_shim.dart',
+        ).writeAsStringSync(kHsmYamlShimSource);
+        File(
+          '${libDir.path}/__hsm_harness.dart',
+        ).writeAsStringSync(kHsmWorkerHarnessSource);
+        File(
+          '${libDir.path}/__user_blueprint.dart',
+        ).writeAsStringSync(prepared.userLibrarySource);
+        File(
+          '${binDir.path}/__extract.dart',
+        ).writeAsStringSync(kHsmWorkerExtractMainSource);
+
+        final pubGet = await Process.run(dartBin, [
+          'pub',
+          'get',
+          '--offline',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          pubGet.exitCode,
+          0,
+          reason: '${pubGet.stdout}\n${pubGet.stderr}',
+        );
+
+        final analyze = await Process.run(dartBin, [
+          'analyze',
+          'lib/__user_blueprint.dart',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(
+          analyze.exitCode,
+          0,
+          reason:
+              'Partial caster-connection should analyze cleanly on Pass 1:\n'
+              '${analyze.stdout}\n${analyze.stderr}\n'
+              '--- SOURCE ---\n${prepared.userLibrarySource}',
+        );
+
+        final run = await Process.run(dartBin, [
+          'run',
+          'bin/__extract.dart',
+        ], workingDirectory: tmpDir.path);
+        expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+        final yaml = preprocessor.extractYamlFromConsole('${run.stdout}');
+        expect(yaml, isNotNull);
+        expect(yaml, contains('machine: caster-connection'));
+        expect(yaml, contains('initial: idle'));
+        expect(yaml, contains('idle: {}'));
+        expect(yaml, contains('active: {}'));
+        expect(yaml, contains('draining: {}'));
+        expect(yaml, contains('terminated:\n    type: terminate'));
+        expect(const StudioAnalyzer().analyze(yaml!).hasErrors, isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 
   group('StudioPage Import Dart & Export Dart UI integration', () {
@@ -1079,6 +1502,105 @@ states:
         expect(factoryCalls, 1);
         expect(viewModel.scene?.title, 'ImportedFromDart');
         expect(viewModel.yamlSource, contains('guard: "someCount >= 3"'));
+      },
+    );
+
+    testWidgets(
+      'surfaces non-blocking warning banner and snackbar when import succeeds with placeholder warnings',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fakeImporter = _FakeDartBlueprintImporter(
+          const DartBlueprintImportResult(
+            yaml: '''
+machine: caster-connection
+initial: idle
+states:
+  idle: {}
+  active: {}
+  draining: {}
+  terminated:
+    type: terminate
+''',
+            missingBuilders: [
+              '_buildIdleState',
+              '_buildActiveState',
+              '_buildDrainingState',
+            ],
+            warnings: [
+              'Imported with placeholder states for missing helpers: '
+                  '_buildIdleState, _buildActiveState, _buildDrainingState. '
+                  'Include their definitions to expand internal details.',
+            ],
+          ),
+        );
+
+        final viewport = CanvasViewportController();
+        final viewModel = StudioViewModel(
+          samples: const SampleRepository(),
+          exportService: _FakeExportService(),
+          storage: MemoryStudioStorage(),
+          dartImporterFactory: () => fakeImporter,
+        );
+        addTearDown(() {
+          viewport.dispose();
+          viewModel.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioPage(
+              viewModel: viewModel,
+              viewportController: viewport,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('hsm_import_warning_banner')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const Key('hsm_import_dart')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('hsm_import_dart_load_sample')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('hsm_import_dart_submit')));
+        await tester.pumpAndSettle();
+
+        // Diagram loaded onto canvas AND warning banner + snackbar surfaced.
+        expect(find.byKey(const Key('hsm_import_dart_dialog')), findsNothing);
+        expect(viewModel.scene?.title, 'caster-connection');
+        expect(
+          find.byKey(const Key('hsm_import_warning_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('hsm_import_warning_snackbar')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('hsm_import_warning_banner')),
+            matching: find.textContaining(
+              '_buildIdleState, _buildActiveState, _buildDrainingState',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // Dismiss banner cleanly without disturbing the imported diagram.
+        await tester.tap(find.byKey(const Key('hsm_import_warning_dismiss')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('hsm_import_warning_banner')),
+          findsNothing,
+        );
+        expect(viewModel.scene?.title, 'caster-connection');
       },
     );
   });

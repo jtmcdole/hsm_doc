@@ -68,6 +68,36 @@ Future<void> Function(CancellationToken) hsmActivity(String? label) {
   }
   return fn;
 }
+
+/// Non-null variadic no-op callable used to stub nullable callback references
+/// (e.g. `if (_onAuthTimeout case final onAuthTimeout?)`) so conditional
+/// blueprint branches evaluate instead of silently dropping out.
+dynamic hsmNoop([
+  dynamic a0,
+  dynamic a1,
+  dynamic a2,
+  dynamic a3,
+  dynamic a4,
+  dynamic a5,
+]) => null;
+
+/// Non-null permissive callable/object stub used for nullable pattern matches
+/// where the bound variable may be called or have members accessed.
+final class HsmStubValue {
+  const HsmStubValue();
+
+  dynamic call([
+    dynamic a0,
+    dynamic a1,
+    dynamic a2,
+    dynamic a3,
+    dynamic a4,
+    dynamic a5,
+  ]) => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 ''';
 
 /// Entrypoint script injected as `bin/__extract.dart` inside the virtual
@@ -121,6 +151,18 @@ final class PreparedDartImport {
   /// Callback labels extracted during preprocessing (for diagnostics/telemetry).
   final List<String> extractedLabels;
 
+  /// Non-blocking warnings produced during preprocessing (for example,
+  /// placeholder states synthesized for missing child/root builder methods).
+  final List<String> warnings;
+
+  /// Missing child/root blueprint builder helper names replaced with
+  /// placeholder composite states.
+  final List<String> missingBuilders;
+
+  /// Synthesized placeholder builder declarations keyed by helper name,
+  /// preserved across Pass-2 and Pass-3 reactive stubbing.
+  final Map<String, String> placeholderBuilderDecls;
+
   /// Creates a [PreparedDartImport].
   const PreparedDartImport({
     required this.userLibrarySource,
@@ -131,6 +173,9 @@ final class PreparedDartImport {
     required this.declaredTypes,
     this.declaredEnums = const {},
     required this.extractedLabels,
+    this.warnings = const [],
+    this.missingBuilders = const [],
+    this.placeholderBuilderDecls = const {},
   });
 
   /// Returns a complete single-library `lib/__user_blueprint.dart` source
@@ -172,9 +217,26 @@ final class DartBlueprintPreprocessor {
       extractedLabels,
     );
     final bpTypeArgs = _extractBlueprintTypeArgs(slicedBody);
+    final declaredTypesBeforeMerge = _findDeclaredTypes(slicedBody);
+    final declaredCallables = _findDeclaredCallablesAndVars(slicedBody);
+    final missingBuilderSpecs = _discoverMissingBlueprintBuilders(
+      slicedBody,
+      declaredOrKnown: {
+        ...declaredCallables,
+        ...declaredTypesBeforeMerge,
+        ..._builtInTypes,
+      },
+      blueprintTypeArgs: bpTypeArgs,
+    );
+    final extraPlaceholderStates = <String>{
+      if (bpTypeArgs.state != null && bpTypeArgs.state != 'String')
+        for (final spec in missingBuilderSpecs) spec.stateId,
+    };
+
     final mergedBody = _mergeMissingBlueprintEnumValues(
       slicedBody,
       blueprintTypeArgs: bpTypeArgs,
+      extraStates: extraPlaceholderStates,
     );
     final declaredTypes = _findDeclaredTypes(mergedBody);
     final declaredEnums = _findDeclaredEnums(mergedBody);
@@ -182,7 +244,10 @@ final class DartBlueprintPreprocessor {
     final baseBuf = StringBuffer()
       ..writeln(
         '// ignore_for_file: unused_import, unused_element, '
-        'unused_element_parameter, unused_local_variable, unused_field',
+        'unused_element_parameter, unused_local_variable, unused_field, '
+        'invalid_null_aware_operator, dead_null_aware_expression, '
+        'unnecessary_null_comparison, unnecessary_null_checks, '
+        'unnecessary_cast',
       )
       ..writeln(
         "import 'package:hierarchical_state_machine/hierarchical_state_machine.dart';",
@@ -197,20 +262,35 @@ final class DartBlueprintPreprocessor {
     final baseUserSource = '$baseBuf';
 
     // Proactively synthesize undeclared `<S>`, `<E>`, `<Ent>`, `<Ext>` enums
-    // directly inside the SAME library (`lib/__user_blueprint.dart`) so
-    // library-private types like `_SyncState` / `_SyncEvent` resolve cleanly on
-    // Pass 1 without cross-library privacy failures or InvalidType crashes.
+    // and placeholder composite builders directly inside the SAME library
+    // (`lib/__user_blueprint.dart`) so library-private types and helpers
+    // resolve cleanly on Pass 1 without cross-library privacy failures.
     final proactiveEnums = _collectUndeclaredBlueprintEnums(
       source: baseUserSource,
       blueprintTypeArgs: bpTypeArgs,
       declaredTypes: declaredTypes,
+      extraStates: extraPlaceholderStates,
     );
+    final placeholderBuilderDecls = <String, String>{
+      for (final spec in missingBuilderSpecs) spec.name: spec.declaration,
+    };
+    final missingBuilderNames = [
+      for (final spec in missingBuilderSpecs) spec.name,
+    ];
+    final warnings = missingBuilderNames.isEmpty
+        ? const <String>[]
+        : <String>[
+            'Imported with placeholder states for missing helpers: '
+                '${missingBuilderNames.join(', ')}. '
+                'Include their definitions to expand internal details.',
+          ];
     final initialStubs = _formatSameLibraryStubs(
       enums: proactiveEnums,
       constDecls: const {},
       classDecls: const {},
+      builderDecls: placeholderBuilderDecls,
       headerComment:
-          '// Auto-synthesized same-library enum stubs for undeclared blueprint types.',
+          '// Auto-synthesized same-library enum & placeholder stubs.',
     );
     final pass1UserSource = initialStubs.isEmpty
         ? baseUserSource
@@ -228,6 +308,9 @@ final class DartBlueprintPreprocessor {
       declaredTypes: declaredTypes,
       declaredEnums: declaredEnums,
       extractedLabels: List.unmodifiable(extractedLabels),
+      warnings: List.unmodifiable(warnings),
+      missingBuilders: List.unmodifiable(missingBuilderNames),
+      placeholderBuilderDecls: Map.unmodifiable(placeholderBuilderDecls),
     );
   }
 
@@ -249,14 +332,18 @@ final class DartBlueprintPreprocessor {
     String? previousStubs,
   }) {
     final source = prepared.baseUserLibrarySource;
+    final strippedSource = _stripStringsAndComments(source);
     final missingNames = _extractUndefinedSymbols(errorLog);
     final missingMemberMap = _extractMissingMemberMap(errorLog);
     final expectedTypeHints = _extractExpectedTypeHints(errorLog);
+    final nullableBindings = _findNullableBindings(strippedSource);
+    final boolFlags = _collectCollectionIfBoolFlags(strippedSource);
 
     final enumCandidates = <String, Set<String>>{
       for (final MapEntry(:key, :value) in prepared.proactiveEnums.entries)
         key: {...value},
     };
+    final builderDecls = <String, String>{...prepared.placeholderBuilderDecls};
     final classStubs = <String, String>{};
     final constDecls = <String, String>{};
 
@@ -312,7 +399,7 @@ final class DartBlueprintPreprocessor {
     var durationStubCounter = 0;
     String nextDurationLiteral() {
       durationStubCounter++;
-      return 'Duration(milliseconds: ${durationStubCounter * 100})';
+      return 'Duration(seconds: $durationStubCounter)';
     }
 
     final allCandidateTypes = <String>{
@@ -323,6 +410,7 @@ final class DartBlueprintPreprocessor {
     for (final name in allCandidateTypes) {
       if (prepared.declaredTypes.contains(name) ||
           enumCandidates.containsKey(name) ||
+          builderDecls.containsKey(name) ||
           _builtInTypes.contains(name)) {
         continue;
       }
@@ -335,6 +423,18 @@ final class DartBlueprintPreprocessor {
           !_hasClassOnlyUsage(source, name, allMembers)) {
         enumCandidates[name] = allMembers;
         if (!prevDeclared.contains(name)) addedActionableStub = true;
+        continue;
+      }
+
+      // A non-type identifier referenced in a nullable check (`_cfg case final c?`)
+      // or comparison (`_authTimeout > Duration.zero`) should be stubbed as a
+      // value/getter in step 4 rather than a class.
+      final isNullableValue =
+          !_looksLikeTypeName(name) && nullableBindings.containsKey(name);
+      final isDurationValue =
+          !_looksLikeTypeName(name) &&
+          _isDurationIdentifier(strippedSource, name);
+      if (isNullableValue || isDurationValue) {
         continue;
       }
 
@@ -368,7 +468,8 @@ final class DartBlueprintPreprocessor {
     }
 
     // 4. Remaining undefined non-type identifiers (constants, duration refs,
-    //    iterables, or helper functions referenced in blueprint topology).
+    //    nullable callbacks, collection-if bool flags, iterables, or helper
+    //    functions referenced in blueprint topology).
     final nonTypeNames = <String>{
       ...missingNames,
       ..._extractStubbedValueNames(prevStubsText),
@@ -376,14 +477,17 @@ final class DartBlueprintPreprocessor {
     for (final name in nonTypeNames) {
       if (enumCandidates.containsKey(name) ||
           classStubs.containsKey(name) ||
+          builderDecls.containsKey(name) ||
           prepared.declaredTypes.contains(name) ||
           _builtInTypes.contains(name)) {
         continue;
       }
       final decl = _buildValueOrFunctionStub(
-        source: source,
+        strippedSource: strippedSource,
         name: name,
         expectedType: expectedTypeHints[name],
+        nullableUse: nullableBindings[name],
+        boolFlag: boolFlags[name],
         nextDurationLiteral: nextDurationLiteral,
       );
       if (decl != null) {
@@ -402,6 +506,7 @@ final class DartBlueprintPreprocessor {
       enums: enumCandidates,
       constDecls: constDecls,
       classDecls: classStubs,
+      builderDecls: builderDecls,
       headerComment:
           '// Auto-synthesized same-library stubs from analyzer diagnostics.',
     );
@@ -429,6 +534,96 @@ final class DartBlueprintPreprocessor {
       }
     }
     return (updated, changed);
+  }
+
+  /// Derives a clean lowerCamelCase state enum identifier from an unresolved
+  /// helper name such as `_buildIdleState` (`idle`) or
+  /// `_buildRegistrationRegion` (`registration`).
+  String derivePlaceholderStateId(String helperName) {
+    final trimmed = helperName.replaceFirst(RegExp(r'^_+'), '');
+    if (trimmed.isEmpty) return 'placeholder';
+
+    var candidate = trimmed;
+    final prefixMatch = RegExp(
+      r'^(?:build|create|make|get)(?=[A-Z])',
+    ).firstMatch(candidate);
+    if (prefixMatch != null) {
+      candidate = candidate.substring(prefixMatch.end);
+    }
+
+    final suffixMatch = RegExp(
+      r'(?:State|Region|Subtree|Blueprint|Node)$',
+    ).firstMatch(candidate);
+    if (suffixMatch != null) {
+      candidate = candidate.substring(0, suffixMatch.start);
+    }
+
+    var result = _toLowerCamelCase(candidate.isEmpty ? trimmed : candidate);
+    if (result.isEmpty || !_validDartIdent.hasMatch(result)) {
+      result = _toLowerCamelCase(trimmed);
+    }
+    if (result.isEmpty || !_validDartIdent.hasMatch(result)) {
+      return 'placeholder';
+    }
+    if (_dartKeywords.contains(result)) {
+      return '${result}State';
+    }
+    return result;
+  }
+
+  /// Extracts helper names that were stubbed as `=> null` or `= null` in
+  /// [stubsSource] so runtime null errors can name likely missing builders.
+  List<String> extractNullStubbedHelperNames(String? stubsSource) {
+    if (stubsSource == null || stubsSource.trim().isEmpty) return const [];
+    final names = <String>[];
+    for (final m in RegExp(
+      r'^(?:const\s+)?dynamic\s+([A-Za-z_]\w*)\s*(?:\([^)]*\)\s*=>\s*null|=\s*null)\s*;',
+      multiLine: true,
+    ).allMatches(stubsSource)) {
+      names.add(m.group(1)!);
+    }
+    return names;
+  }
+
+  /// Translates raw DDC/Dart VM null-subtype `TypeError`s involving HSM
+  /// blueprint classes into an actionable user-facing message, or returns
+  /// `null` if [rawError] does not match a known missing-builder pattern.
+  String? formatSandboxRuntimeError(
+    String rawError, {
+    List<String> stubbedHelpers = const [],
+  }) {
+    final bpMatch = RegExp(
+      r"type 'Null' is not a subtype of type '((?:Port)?(?:Basic|Composite|Parallel|Choice|Junction|Fork|Join|Final|Terminate|Transition|BorderTransition|DefaultTransition|Completion|DefaultCompletion|After|HistoryDefault|ForkTransition|Machine)Blueprint)\b",
+    ).firstMatch(rawError);
+    if (bpMatch != null) {
+      final bpType = bpMatch.group(1)!;
+      final kind = bpType.endsWith('MachineBlueprint')
+          ? 'a MachineBlueprint'
+          : (bpType.contains('Transition') ||
+                bpType.contains('After') ||
+                bpType.contains('Completion') ||
+                bpType.contains('HistoryDefault'))
+          ? 'a transition blueprint'
+          : 'a state blueprint';
+      if (stubbedHelpers.isNotEmpty) {
+        return 'Missing helper definition: expected $kind ($bpType), but '
+            'unresolved helper(s) returned null (${stubbedHelpers.join(', ')}). '
+            'Include their definitions in the pasted Dart snippet.';
+      }
+      return 'Missing helper definition: expected $kind ($bpType), but an '
+          'expression evaluated to null at runtime. Include the definitions '
+          'of any referenced state or transition builder methods/getters in '
+          'the pasted Dart snippet.';
+    }
+
+    if (RegExp(
+      r"type 'Null' is not a subtype of type 'Duration'",
+    ).hasMatch(rawError)) {
+      return 'Missing Duration definition: an `after:` timer evaluated to null '
+          'at runtime. Include the timeout Duration field/constant definition '
+          'in the pasted Dart snippet.';
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -534,6 +729,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
       for (final m in members)
         if (!m.isConstructor && m.name != null) m.name!: m,
     };
+    final typedefFunctions = _extractTypedefFunctions(allDecls);
 
     final rootSnippet = _buildHostRootBlueprintSnippet(
       rootMember,
@@ -550,6 +746,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
     // each hoisted helper before scanning its identifiers so callback-only
     // helpers stay excluded).
     final workQueue = <String>[rootSnippet];
+    final usageContextBuf = StringBuffer(rootSnippet);
     while (workQueue.isNotEmpty) {
       final chunk = workQueue.removeAt(0);
       for (final ident in _collectReferencedIdentifiers(chunk)) {
@@ -561,10 +758,15 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
           member,
           extractedLabels,
           hostClassName: hostClass.name,
+          usageContext: '$usageContextBuf',
+          typedefFunctions: typedefFunctions,
         );
         if (hoisted != null) {
           hoistedOrder.add(hoisted);
           workQueue.add(hoisted);
+          usageContextBuf
+            ..writeln()
+            ..writeln(hoisted);
         }
       }
     }
@@ -744,12 +946,19 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
     _ClassMember member,
     List<String> extractedLabels, {
     String? hostClassName,
+    String usageContext = '',
+    Map<String, String> typedefFunctions = const {},
   }) {
     if (member.isField && !member.hasInitializer) {
       final name = member.name;
       if (name == null) return null;
       final typeText = member.typeText?.trim();
-      final defaultExpr = _defaultValueForType(typeText);
+      final defaultExpr = _defaultValueForType(
+        typeText,
+        fieldName: name,
+        usageContext: usageContext,
+        typedefFunctions: typedefFunctions,
+      );
       if (typeText != null && typeText.isNotEmpty) {
         return 'final $typeText $name = $defaultExpr;';
       }
@@ -763,22 +972,77 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
     return _rewriteCallbacks(noThis, extractedLabels);
   }
 
-  String _defaultValueForType(String? typeText) {
-    if (typeText == null || typeText.isEmpty || typeText.endsWith('?')) {
+  String _defaultValueForType(
+    String? typeText, {
+    String? fieldName,
+    String usageContext = '',
+    Map<String, String> typedefFunctions = const {},
+  }) {
+    if (typeText == null || typeText.isEmpty) {
       return 'null';
     }
-    final base = typeText.split('<').first.trim();
+    final trimmed = typeText.trim();
+    final isNullable = trimmed.endsWith('?');
+    final nonNull = isNullable
+        ? trimmed.substring(0, trimmed.length - 1).trim()
+        : trimmed;
+    final resolved = typedefFunctions[nonNull] ?? nonNull;
+
+    final strippedCtx = usageContext.isEmpty
+        ? ''
+        : _stripStringsAndComments(usageContext);
+    final boolFlags = strippedCtx.isEmpty
+        ? const <String, _BoolFlagPolarity>{}
+        : _collectCollectionIfBoolFlags(strippedCtx);
+    final nullableBindings = strippedCtx.isEmpty
+        ? const <String, _NullableUse>{}
+        : _findNullableBindings(strippedCtx);
+    final isNonNullChecked =
+        fieldName != null && nullableBindings.containsKey(fieldName);
+
+    // Function types (nullable or non-nullable) get a matching non-null dummy
+    // closure so `if (_onAuthTimeout case final fn?)` evaluates to true.
+    if (resolved == 'Function' || _looksLikeFunctionType(resolved)) {
+      return _dummyClosureForFunctionType(resolved);
+    }
+
+    final base = resolved.split('<').first.trim();
+    if (base == 'Duration') {
+      return 'const Duration(seconds: 1)';
+    }
+    if (base == 'bool') {
+      if (fieldName != null) {
+        if (boolFlags[fieldName] case final flag?) {
+          return flag.defaultValue ? 'true' : 'false';
+        }
+        if (isNonNullChecked) return 'true';
+      }
+      return isNullable ? 'true' : 'false';
+    }
+
+    if (isNullable) {
+      if (isNonNullChecked) {
+        if (base == 'String') return "'$fieldName'";
+        if (base == 'int') return '1';
+        if (base == 'double' || base == 'num') return '1.0';
+        if (base == 'List' || base == 'Iterable') return 'const <Never>[]';
+        if (base == 'Set') return 'const <Never>{}';
+        if (base == 'Map') return 'const <Never, Never>{}';
+        if (base == 'Object' || base == 'dynamic') {
+          return 'const HsmStubValue()';
+        }
+        if (_looksLikeTypeName(base)) return '$nonNull()';
+      }
+      return 'null';
+    }
+
     switch (base) {
       case 'int':
         return '0';
       case 'double' || 'num':
         return '0.0';
-      case 'bool':
-        return 'false';
       case 'String':
         return "''";
-      case 'Duration':
-        return 'const Duration(milliseconds: 100)';
       case 'List' || 'Iterable':
         return 'const <Never>[]';
       case 'Set':
@@ -786,10 +1050,10 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() => $rewritten;
       case 'Map':
         return 'const <Never, Never>{}';
       case 'dynamic' || 'Object' || 'void':
-        return 'null';
+        return isNonNullChecked ? 'const HsmStubValue()' : 'null';
       default:
         if (_looksLikeTypeName(base)) {
-          return '$typeText()';
+          return '$nonNull()';
         }
         return 'null';
     }
@@ -948,6 +1212,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     String code, {
     required ({String? state, String? event, String? entry, String? exit})
     blueprintTypeArgs,
+    Set<String> extraStates = const {},
   }) {
     final declaredEnums = _findDeclaredEnums(code);
     if (declaredEnums.isEmpty) return code;
@@ -965,7 +1230,10 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       updated = next;
     }
 
-    mergeFor(blueprintTypeArgs.state, () => _scanDotShorthandStates(updated));
+    mergeFor(
+      blueprintTypeArgs.state,
+      () => {..._scanDotShorthandStates(updated), ...extraStates},
+    );
     mergeFor(blueprintTypeArgs.event, () => _scanDotShorthandEvents(updated));
     mergeFor(
       blueprintTypeArgs.entry,
@@ -1161,9 +1429,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
         } else {
           staticMethods.add('  static dynamic $member($params) => null;');
         }
-      } else if (RegExp(
-        '\\bduration\\s*:\\s*$esc\\.$mEsc\\b',
-      ).hasMatch(stripped)) {
+      } else if (_isDurationExpression(stripped, '$className.$member')) {
         staticFields.add(
           '  static const Duration $member = ${nextDurationLiteral()};',
         );
@@ -1201,6 +1467,11 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     for (final method in staticMethods) {
       buf.writeln(method);
     }
+    if (!members.contains('call')) {
+      buf.writeln(
+        '  dynamic call([dynamic _, dynamic _, dynamic _, dynamic _, dynamic _, dynamic _]) => null;',
+      );
+    }
     buf
       ..writeln('  @override')
       ..writeln('  dynamic noSuchMethod(Invocation invocation) => null;')
@@ -1209,27 +1480,65 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
   }
 
   String? _buildValueOrFunctionStub({
-    required String source,
+    required String strippedSource,
     required String name,
     required String? expectedType,
+    required _NullableUse? nullableUse,
+    required _BoolFlagPolarity? boolFlag,
     required String Function() nextDurationLiteral,
   }) {
     if (!_validDartIdent.hasMatch(name) || _dartKeywords.contains(name)) {
       return null;
     }
-    final stripped = _stripStringsAndComments(source);
 
-    if (_isDurationIdentifier(stripped, name) || expectedType == 'Duration') {
+    // 1. Nullable pattern match (`if (_cb case final cb?)`) or explicit null
+    //    check (`_cb != null`): never stub as `null`, or conditional blueprint
+    //    branches silently disappear at runtime.
+    if (nullableUse != null) {
+      final aliases = <String>[name, ...nullableUse.boundVars];
+      final isDur =
+          expectedType == 'Duration' ||
+          aliases.any((a) => _isDurationIdentifier(strippedSource, a));
+      if (isDur) {
+        return 'Duration? get $name => const ${nextDurationLiteral()};';
+      }
+      final isStr =
+          expectedType == 'String' ||
+          aliases.any((a) => _isNameIdentifier(strippedSource, a));
+      if (isStr) {
+        return "String? get $name => '$name';";
+      }
+      final isBool = expectedType == 'bool' || boolFlag != null;
+      if (isBool) {
+        final val = boolFlag?.defaultValue ?? true;
+        return 'bool? get $name => $val;';
+      }
+      final hasPropAccess = aliases.any(
+        (a) => _hasPropertyAccess(strippedSource, a),
+      );
+      if (hasPropAccess) {
+        return 'dynamic get $name => const HsmStubValue();';
+      }
+      return 'dynamic Function([dynamic, dynamic, dynamic, dynamic, dynamic, dynamic])? '
+          'get $name => hsmNoop;';
+    }
+
+    // 2. Positive Duration constant (`duration: _authTimeout` or
+    //    `_authTimeout > Duration.zero`).
+    if (_isDurationIdentifier(strippedSource, name) ||
+        expectedType == 'Duration') {
       return 'const Duration $name = ${nextDurationLiteral()};';
     }
-    if (_isNameIdentifier(stripped, name) || expectedType == 'String') {
+    if (_isNameIdentifier(strippedSource, name) || expectedType == 'String') {
       return "const String $name = '$name';";
     }
-    if (_isInvokedIdentifier(stripped, name)) {
-      final callShape = _inspectFunctionCalls(stripped, name);
+
+    // 3. Invoked function helper.
+    if (_isInvokedIdentifier(strippedSource, name)) {
+      final callShape = _inspectFunctionCalls(strippedSource, name);
       final params = _formatParamList(callShape, defaultOptionalCount: 4);
       final expectsIterable =
-          _isIterableContext(stripped, name) ||
+          _isIterableContext(strippedSource, name) ||
           (expectedType != null &&
               (expectedType.startsWith('Iterable') ||
                   expectedType.startsWith('List')));
@@ -1242,15 +1551,23 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       if (expectedType == 'String') {
         return "String $name($params) => '$name';";
       }
-      if (expectedType == 'bool') {
-        return 'bool $name($params) => false;';
+      if (boolFlag != null || expectedType == 'bool') {
+        final val = boolFlag?.defaultValue ?? true;
+        return 'bool $name($params) => $val;';
       }
       if (expectedType == 'int') {
         return 'int $name($params) => 0;';
       }
       return 'dynamic $name($params) => null;';
     }
-    if (_isIterableContext(stripped, name) ||
+
+    // 4. Collection-`if` boolean flags default to `true` (or `false` when only
+    //    appearing negated as `!flag`) so optional branches are preserved.
+    if (boolFlag != null) {
+      return 'const bool $name = ${boolFlag.defaultValue};';
+    }
+
+    if (_isIterableContext(strippedSource, name) ||
         (expectedType != null &&
             (expectedType.startsWith('Iterable') ||
                 expectedType.startsWith('List')))) {
@@ -1269,7 +1586,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       return 'const double $name = 0.0;';
     }
     if (expectedType == 'bool') {
-      return 'const bool $name = false;';
+      return 'const bool $name = true;';
     }
     return 'const dynamic $name = null;';
   }
@@ -1388,7 +1705,13 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     if (prevStubsText.isEmpty) return const {};
     final names = <String>{};
     for (final m in RegExp(
-      r'^(?:const\s+)?(?:Duration|String|int|double|bool|dynamic|List<Never>|Set<Never>|Map<Never,\s*Never>)\s+([A-Za-z_]\w*)\b',
+      r'^(?:const\s+)?(?:Duration\??|String\??|int\??|double\??|bool\??|dynamic|List<Never>|Set<Never>|Map<Never,\s*Never>)\s+(?:get\s+)?([A-Za-z_]\w*)\b',
+      multiLine: true,
+    ).allMatches(prevStubsText)) {
+      names.add(m.group(1)!);
+    }
+    for (final m in RegExp(
+      r'^dynamic\s+Function\([^)]*\)\??\s+get\s+([A-Za-z_]\w*)\b',
       multiLine: true,
     ).allMatches(prevStubsText)) {
       names.add(m.group(1)!);
@@ -1401,6 +1724,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     required ({String? state, String? event, String? entry, String? exit})
     blueprintTypeArgs,
     required Set<String> declaredTypes,
+    Set<String> extraStates = const {},
   }) {
     final result = <String, Set<String>>{};
 
@@ -1420,7 +1744,7 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
 
     addIfUndeclared(
       blueprintTypeArgs.state,
-      () => _scanDotShorthandStates(source),
+      () => {..._scanDotShorthandStates(source), ...extraStates},
     );
     addIfUndeclared(
       blueprintTypeArgs.event,
@@ -1441,9 +1765,15 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     required Map<String, Set<String>> enums,
     required Map<String, String> constDecls,
     required Map<String, String> classDecls,
+    Map<String, String> builderDecls = const {},
     required String headerComment,
   }) {
-    if (enums.isEmpty && constDecls.isEmpty && classDecls.isEmpty) return '';
+    if (enums.isEmpty &&
+        constDecls.isEmpty &&
+        classDecls.isEmpty &&
+        builderDecls.isEmpty) {
+      return '';
+    }
     final buf = StringBuffer()..writeln(headerComment);
     for (final MapEntry(:key, :value) in enums.entries) {
       final validMembers = [
@@ -1454,6 +1784,9 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       buf.writeln('enum $key { ${validMembers.join(', ')} }');
     }
     for (final decl in classDecls.values) {
+      buf.writeln(decl);
+    }
+    for (final decl in builderDecls.values) {
       buf.writeln(decl);
     }
     for (final decl in constDecls.values) {
@@ -2027,18 +2360,40 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
       }
     }
 
-    // Check method (`<name>(...)` before any `=` at depth 0).
+    // Declarations with `final` / `const` / `late` / `var` are always fields
+    // (never methods, even when their type is a `Function(...)` type).
+    var modIdx = 0;
+    while (modIdx < tokens.length &&
+        tokens[modIdx].depth == 0 &&
+        (tokens[modIdx].text == 'static' ||
+            tokens[modIdx].text == 'covariant' ||
+            tokens[modIdx].text == 'external')) {
+      modIdx++;
+    }
+    final isExplicitField =
+        modIdx < tokens.length &&
+        tokens[modIdx].depth == 0 &&
+        (tokens[modIdx].text == 'final' ||
+            tokens[modIdx].text == 'const' ||
+            tokens[modIdx].text == 'late' ||
+            tokens[modIdx].text == 'var');
+
+    // Check method (`<name>(...)` before any `=` at depth 0, skipping
+    // `Function(...)` in return/field type annotations).
     var hasEqBeforeParen = false;
     var parenIdx = -1;
-    for (var i = 0; i < tokens.length; i++) {
-      if (tokens[i].depth != 0) continue;
-      if (tokens[i].text == '=') {
-        hasEqBeforeParen = true;
-        break;
-      }
-      if (tokens[i].text == '(') {
-        parenIdx = i;
-        break;
+    if (!isExplicitField) {
+      for (var i = 0; i < tokens.length; i++) {
+        if (tokens[i].depth != 0) continue;
+        if (tokens[i].text == '=') {
+          hasEqBeforeParen = true;
+          break;
+        }
+        if (tokens[i].text == '(') {
+          if (i > 0 && tokens[i - 1].text == 'Function') continue;
+          parenIdx = i;
+          break;
+        }
       }
     }
     if (sawParenAtTop && parenIdx > 0 && !hasEqBeforeParen) {
@@ -2179,17 +2534,24 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
   String? _extractCallableOrVarName(String declText) {
     final noAnn = _stripLeadingAnnotations(declText);
     final tokens = _tokenizeDart(noAnn);
+    // Check for `=` at depth 0 before any block/arrow body (handles variables
+    // whose type annotation contains `Function(...)`).
     for (var i = 0; i < tokens.length; i++) {
       if (tokens[i].depth != 0) continue;
-      if (tokens[i].text == 'get' && i + 1 < tokens.length) {
-        return tokens[i + 1].text;
-      }
+      if (tokens[i].text == '{' || tokens[i].text == '=>') break;
       if (tokens[i].text == '=' && i > 0) {
         return _validDartIdent.hasMatch(tokens[i - 1].text)
             ? tokens[i - 1].text
             : null;
       }
+    }
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].depth != 0) continue;
+      if (tokens[i].text == 'get' && i + 1 < tokens.length) {
+        return tokens[i + 1].text;
+      }
       if (tokens[i].text == '(' && i > 0) {
+        if (tokens[i - 1].text == 'Function') continue;
         var nameIdx = i - 1;
         if (tokens[nameIdx].text == '>') {
           var angle = 0;
@@ -2766,7 +3128,30 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
   }
 
   bool _isDurationIdentifier(String code, String name) =>
-      RegExp('\\bduration\\s*:\\s*${RegExp.escape(name)}\\b').hasMatch(code);
+      _isDurationExpression(code, name);
+
+  bool _isDurationExpression(String code, String expr) {
+    final esc = RegExp.escape(expr);
+    if (RegExp('\\bduration\\s*:\\s*$esc\\b').hasMatch(code)) return true;
+    // Comparisons against `Duration.zero`, `Duration(...)`, etc.
+    if (RegExp(
+      '\\b$esc\\s*(?:>=|<=|>|<|==|!=)\\s*(?:const\\s+)?Duration\\b',
+    ).hasMatch(code)) {
+      return true;
+    }
+    if (RegExp(
+      '\\bDuration\\b[^;\\n,)}]*\\s*(?:>=|<=|>|<|==|!=)\\s*$esc\\b',
+    ).hasMatch(code)) {
+      return true;
+    }
+    // Common Duration properties.
+    if (RegExp(
+      '\\b$esc\\.(?:inMilliseconds|inSeconds|inMinutes|inMicroseconds|inHours|inDays|isNegative)\\b',
+    ).hasMatch(code)) {
+      return true;
+    }
+    return false;
+  }
 
   bool _isNameIdentifier(String code, String name) =>
       RegExp('\\bname\\s*:\\s*${RegExp.escape(name)}\\b').hasMatch(code);
@@ -2779,11 +3164,587 @@ MachineBlueprint<dynamic, dynamic> hsmResolveUserBlueprint() =>
     return RegExp('(?:\\.\\.\\.|\\bin\\s+)$esc\\b').hasMatch(code);
   }
 
+  bool _hasPropertyAccess(String code, String name) {
+    final esc = RegExp.escape(name);
+    for (final m in RegExp(
+      '(?<!\\.)\\b$esc\\.([A-Za-z_]\\w*)',
+    ).allMatches(code)) {
+      if (m.group(1) != 'call') return true;
+    }
+    return false;
+  }
+
   bool _looksLikeTypeName(String name) {
     final stripped = name.startsWith('_') ? name.substring(1) : name;
     return stripped.isNotEmpty &&
         stripped.codeUnitAt(0) >= 65 &&
         stripped.codeUnitAt(0) <= 90;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Missing child/root builder discovery & placeholder synthesis
+  // ---------------------------------------------------------------------------
+
+  Set<String> _findDeclaredCallablesAndVars(String code) {
+    final result = <String>{};
+    for (final decl in _parseTopLevelDeclarations(code)) {
+      if (decl.name != null) result.add(decl.name!);
+    }
+    return result;
+  }
+
+  List<_MissingBuilderSpec> _discoverMissingBlueprintBuilders(
+    String code, {
+    required Set<String> declaredOrKnown,
+    required ({String? state, String? event, String? entry, String? exit})
+    blueprintTypeArgs,
+  }) {
+    final stateType = blueprintTypeArgs.state;
+    final eventType = blueprintTypeArgs.event;
+    if (stateType == null || eventType == null) {
+      return const [];
+    }
+
+    final stripped = _stripStringsAndComments(code);
+    final candidates = <String, bool>{}; // name -> isCall
+
+    void recordCandidate(String name, {required bool isCall}) {
+      if (!_validDartIdent.hasMatch(name) ||
+          _dartKeywords.contains(name) ||
+          declaredOrKnown.contains(name) ||
+          _looksLikeTypeName(name)) {
+        return;
+      }
+      candidates[name] = (candidates[name] ?? false) || isCall;
+    }
+
+    // 1. Scan `children: [ ... ]` list literals at any nesting depth.
+    for (final m in RegExp(
+      r'\bchildren\s*:\s*(?:const\s+)?(?:<[^>]+>\s*)?\[',
+    ).allMatches(stripped)) {
+      final openBracket = m.end - 1;
+      final closeBracket = _findMatchingDelimiter(
+        stripped,
+        openBracket,
+        '[',
+        ']',
+      );
+      if (closeBracket == -1) continue;
+      final listBody = stripped.substring(openBracket + 1, closeBracket);
+      for (final elem in _splitTopLevelCommas(listBody)) {
+        _inspectBuilderElement(elem, recordCandidate);
+      }
+    }
+
+    // 2. Scan `root: <expr>` directly inside `(Port)?MachineBlueprint<...>(...)`.
+    for (final m in RegExp(
+      r'\b(?:Port)?MachineBlueprint\s*(?:<[^>]+>)?\s*\(',
+    ).allMatches(stripped)) {
+      final openParen = m.end - 1;
+      final closeParen = _findMatchingDelimiter(stripped, openParen, '(', ')');
+      if (closeParen == -1) continue;
+      final argsBody = stripped.substring(openParen + 1, closeParen);
+      for (final arg in _splitTopLevelCommas(argsBody)) {
+        final trimmedArg = arg.trim();
+        final rootMatch = RegExp(r'^root\s*:\s*').firstMatch(trimmedArg);
+        if (rootMatch == null) continue;
+        final expr = trimmedArg.substring(rootMatch.end).trim();
+        _inspectBuilderElement(expr, recordCandidate);
+      }
+    }
+
+    if (candidates.isEmpty) return const [];
+
+    // Avoid colliding with state IDs that are already explicitly defined on
+    // another state node (`id: .foo` or `id: State.foo`), while intentionally
+    // allowing a match with `initial: .idle`!
+    final explicitDefinedIds = _scanExplicitlyDefinedStateIds(
+      stripped,
+      stateType,
+    );
+    final usedPlaceholderIds = <String>{...explicitDefinedIds};
+    final isPort =
+        blueprintTypeArgs.entry != null && blueprintTypeArgs.exit != null;
+    final bpReturnType = isPort
+        ? 'PortBasicBlueprint<$stateType, $eventType, '
+              '${blueprintTypeArgs.entry}, ${blueprintTypeArgs.exit}>'
+        : 'BasicBlueprint<$stateType, $eventType>';
+
+    final specs = <_MissingBuilderSpec>[];
+    for (final MapEntry(key: name, value: isCall) in candidates.entries) {
+      final baseId = derivePlaceholderStateId(name);
+      var stateId = baseId;
+      var suffix = 2;
+      while (!usedPlaceholderIds.add(stateId)) {
+        stateId = '$baseId$suffix';
+        suffix++;
+      }
+
+      final stateExpr = stateType == 'String'
+          ? _dartSingleQuoted(stateId)
+          : '$stateType.$stateId';
+      final String decl;
+      if (isCall) {
+        final callShape = _inspectFunctionCalls(stripped, name);
+        final params = _formatParamList(callShape, defaultOptionalCount: 4);
+        decl =
+            '$bpReturnType $name($params) => '
+            '$bpReturnType.composite(id: $stateExpr);';
+      } else {
+        decl =
+            '$bpReturnType get $name => '
+            '$bpReturnType.composite(id: $stateExpr);';
+      }
+
+      specs.add(
+        _MissingBuilderSpec(
+          name: name,
+          stateId: stateId,
+          isCall: isCall,
+          declaration: decl,
+        ),
+      );
+    }
+    return specs;
+  }
+
+  void _inspectBuilderElement(
+    String rawElem,
+    void Function(String name, {required bool isCall}) record,
+  ) {
+    final elem = rawElem.trim();
+    if (elem.isEmpty) return;
+
+    // Skip spread elements (`..._moreStates()` returns an Iterable, not a
+    // single state blueprint) and dot-shorthand constructors (`.composite(...)`).
+    if (elem.startsWith('.')) return;
+
+    // Unwrap collection-`if (...) thenElem [else elseElem]`.
+    if (RegExp(r'^if\s*\(').hasMatch(elem)) {
+      final openParen = elem.indexOf('(');
+      final closeParen = _findMatchingDelimiter(elem, openParen, '(', ')');
+      if (closeParen == -1) return;
+      final rest = elem.substring(closeParen + 1).trim();
+      final (thenPart, elsePart) = _splitCollectionIfElse(rest);
+      _inspectBuilderElement(thenPart, record);
+      if (elsePart != null) _inspectBuilderElement(elsePart, record);
+      return;
+    }
+
+    // Unwrap collection-`for (...) bodyElem`.
+    if (RegExp(r'^for\s*\(').hasMatch(elem)) {
+      final openParen = elem.indexOf('(');
+      final closeParen = _findMatchingDelimiter(elem, openParen, '(', ')');
+      if (closeParen == -1) return;
+      _inspectBuilderElement(elem.substring(closeParen + 1), record);
+      return;
+    }
+
+    // Strip optional leading `const` / `new`.
+    final cleaned = elem.replaceFirst(RegExp(r'^(?:const|new)\s+'), '').trim();
+    if (cleaned.isEmpty || cleaned.startsWith('.')) return;
+
+    final tokens = _tokenizeDart(cleaned);
+    if (tokens.isEmpty) return;
+    final first = tokens.first.text;
+    if (!_validDartIdent.hasMatch(first) || _dartKeywords.contains(first)) {
+      return;
+    }
+
+    // Bare getter identifier (`_idleState`).
+    if (tokens.length == 1) {
+      record(first, isCall: false);
+      return;
+    }
+
+    // Bare function call (`_buildIdleState(...)` or `_buildIdleState<T>(...)`),
+    // ensuring the entire element is that single call (no trailing `.foo` or
+    // binary expression).
+    var callIdx = 1;
+    if (tokens[callIdx].text == '<') {
+      callIdx = _skipAngleBalanced(tokens, callIdx);
+    }
+    if (callIdx < tokens.length && tokens[callIdx].text == '(') {
+      final closeParen = _findMatchingDelimiter(
+        cleaned,
+        tokens[callIdx].start,
+        '(',
+        ')',
+      );
+      if (closeParen == cleaned.length - 1) {
+        record(first, isCall: true);
+      }
+    }
+  }
+
+  (String, String?) _splitCollectionIfElse(String rest) {
+    final tokens = _tokenizeDart(rest);
+    var nestedIfs = 0;
+    for (var i = 0; i < tokens.length; i++) {
+      final tok = tokens[i];
+      if (tok.depth != 0) continue;
+      if (tok.text == 'if') {
+        nestedIfs++;
+      } else if (tok.text == 'else') {
+        if (nestedIfs == 0) {
+          return (
+            rest.substring(0, tok.start).trim(),
+            rest.substring(tok.end).trim(),
+          );
+        }
+        nestedIfs--;
+      }
+    }
+    return (rest, null);
+  }
+
+  Set<String> _scanExplicitlyDefinedStateIds(
+    String strippedCode,
+    String stateType,
+  ) {
+    final ids = <String>{};
+    for (final m in RegExp(
+      r'\bid\s*:\s*\.([A-Za-z_]\w*)',
+    ).allMatches(strippedCode)) {
+      ids.add(m.group(1)!);
+    }
+    final esc = RegExp.escape(stateType);
+    for (final m in RegExp(
+      '\\bid\\s*:\\s*$esc\\.([A-Za-z_]\\w*)',
+    ).allMatches(strippedCode)) {
+      ids.add(m.group(1)!);
+    }
+    return ids;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Nullable pattern-match & collection-`if` boolean flag scanners
+  // ---------------------------------------------------------------------------
+
+  Map<String, _NullableUse> _findNullableBindings(String strippedCode) {
+    final result = <String, _NullableUse>{};
+    final tokens = _tokenizeDart(strippedCode);
+
+    void addBinding(String scrutinee, {String? boundVar}) {
+      if (!_validDartIdent.hasMatch(scrutinee) ||
+          _dartKeywords.contains(scrutinee)) {
+        return;
+      }
+      final existing = result[scrutinee] ??= _NullableUse();
+      if (boundVar != null &&
+          _validDartIdent.hasMatch(boundVar) &&
+          !_dartKeywords.contains(boundVar)) {
+        existing.boundVars.add(boundVar);
+      }
+    }
+
+    for (var i = 0; i < tokens.length; i++) {
+      final tok = tokens[i];
+      // Pattern 1: `<scrutinee> case [final|var] [Type] <bound>?`
+      if (tok.text == 'case' && i > 0) {
+        final prev = tokens[i - 1];
+        if (_validDartIdent.hasMatch(prev.text) &&
+            !_dartKeywords.contains(prev.text) &&
+            (i < 2 || tokens[i - 2].text != '.')) {
+          final caseDepth = tok.depth;
+          var j = i + 1;
+          while (j < tokens.length) {
+            final t = tokens[j];
+            if (t.depth < caseDepth) break;
+            if (t.depth == caseDepth &&
+                (t.text == 'when' || t.text == ')' || t.text == ',')) {
+              break;
+            }
+            if (t.depth == caseDepth && t.text == '?' && j > i + 1) {
+              final bound = tokens[j - 1].text;
+              if (_validDartIdent.hasMatch(bound) &&
+                  !_dartKeywords.contains(bound)) {
+                addBinding(prev.text, boundVar: bound);
+                break;
+              }
+            }
+            j++;
+          }
+        }
+      }
+
+      // Pattern 2: `<ident> != null` or `null != <ident>`
+      if (tok.text == '!' &&
+          i + 1 < tokens.length &&
+          tokens[i + 1].text == '=' &&
+          tokens[i + 1].start == tok.end) {
+        if (i > 0 &&
+            i + 2 < tokens.length &&
+            tokens[i + 2].text == 'null' &&
+            _validDartIdent.hasMatch(tokens[i - 1].text) &&
+            (i < 2 || tokens[i - 2].text != '.')) {
+          addBinding(tokens[i - 1].text);
+        } else if (i > 0 &&
+            i + 2 < tokens.length &&
+            tokens[i - 1].text == 'null' &&
+            _validDartIdent.hasMatch(tokens[i + 2].text) &&
+            (i + 3 >= tokens.length || tokens[i + 3].text != '.')) {
+          addBinding(tokens[i + 2].text);
+        }
+      }
+    }
+
+    return result;
+  }
+
+  Map<String, _BoolFlagPolarity> _collectCollectionIfBoolFlags(
+    String strippedCode,
+  ) {
+    final result = <String, _BoolFlagPolarity>{};
+
+    // Scan collection literals assigned to blueprint handler/children slots.
+    for (final m in RegExp(
+      r'\b(?:children|after|transitions|on|entryPoints|exitPoints|defer|completion)\s*:\s*(?:const\s+)?(?:<[^>]+>\s*)?([\[\{])',
+    ).allMatches(strippedCode)) {
+      final openChar = m.group(1)!;
+      final closeChar = openChar == '[' ? ']' : '}';
+      final openIdx = m.end - 1;
+      final closeIdx = _findMatchingDelimiter(
+        strippedCode,
+        openIdx,
+        openChar,
+        closeChar,
+      );
+      if (closeIdx == -1) continue;
+      final body = strippedCode.substring(openIdx + 1, closeIdx);
+      final tokens = _tokenizeDart(body);
+
+      for (var i = 0; i + 1 < tokens.length; i++) {
+        if (tokens[i].text == 'if' && tokens[i + 1].text == '(') {
+          final openParen = tokens[i + 1].start;
+          final closeParen = _findMatchingDelimiter(body, openParen, '(', ')');
+          if (closeParen == -1) continue;
+          final condText = body.substring(openParen + 1, closeParen).trim();
+          _extractBoolFlagsFromCondition(condText, result);
+        }
+      }
+    }
+    return result;
+  }
+
+  void _extractBoolFlagsFromCondition(
+    String condText,
+    Map<String, _BoolFlagPolarity> out,
+  ) {
+    final tokens = _tokenizeDart(condText);
+    var startIdx = 0;
+    // For `if (x case ... when guard)`, inspect ONLY the `when` guard clause.
+    var hasCase = false;
+    var whenIdx = -1;
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i].depth != 0) continue;
+      if (tokens[i].text == 'case') hasCase = true;
+      if (hasCase && tokens[i].text == 'when') {
+        whenIdx = i;
+        break;
+      }
+    }
+    if (hasCase) {
+      if (whenIdx == -1) return;
+      startIdx = whenIdx + 1;
+    }
+
+    // Split top-level `&&` / `||` clauses and look for bare `[!]ident` or
+    // `[!]ident(...)` boolean clauses.
+    var segStart = startIdx;
+    void handleClause(int from, int to) {
+      if (from >= to) return;
+      var a = from;
+      var b = to;
+      // Unwrap outer parentheses around clause.
+      while (a + 1 < b && tokens[a].text == '(' && tokens[b - 1].text == ')') {
+        final matchEnd = _findMatchingDelimiter(
+          condText,
+          tokens[a].start,
+          '(',
+          ')',
+        );
+        if (matchEnd == tokens[b - 1].start) {
+          a++;
+          b--;
+        } else {
+          break;
+        }
+      }
+      if (a >= b) return;
+      var negated = false;
+      if (tokens[a].text == '!') {
+        negated = true;
+        a++;
+      }
+      if (a >= b) return;
+      final ident = tokens[a].text;
+      if (!_validDartIdent.hasMatch(ident) ||
+          _dartKeywords.contains(ident) ||
+          _looksLikeTypeName(ident)) {
+        return;
+      }
+      // Accept bare `flag` or bare call `hasFlag(...)`.
+      final isBareIdent = a + 1 == b;
+      var isBareCall = false;
+      if (a + 2 < b && tokens[a + 1].text == '(') {
+        final closeP = _findMatchingDelimiter(
+          condText,
+          tokens[a + 1].start,
+          '(',
+          ')',
+        );
+        isBareCall = closeP == tokens[b - 1].start;
+      }
+      if (!isBareIdent && !isBareCall) return;
+      final polarity = out[ident] ??= _BoolFlagPolarity();
+      if (negated) {
+        polarity.hasNegative = true;
+      } else {
+        polarity.hasPositive = true;
+      }
+    }
+
+    for (var i = startIdx; i < tokens.length; i++) {
+      if (tokens[i].depth == 0 &&
+          i + 1 < tokens.length &&
+          tokens[i + 1].start == tokens[i].end &&
+          ((tokens[i].text == '&' && tokens[i + 1].text == '&') ||
+              (tokens[i].text == '|' && tokens[i + 1].text == '|'))) {
+        handleClause(segStart, i);
+        i++;
+        segStart = i + 1;
+      }
+    }
+    handleClause(segStart, tokens.length);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Function-type dummy closure synthesis (for hoisted nullable callback fields)
+  // ---------------------------------------------------------------------------
+
+  Map<String, String> _extractTypedefFunctions(List<_TopDecl> decls) {
+    final result = <String, String>{};
+    for (final d in decls) {
+      if (d.kind != _TopDeclKind.typedefDecl || d.name == null) continue;
+      final eqIdx = _findTopLevelEquals(d.text);
+      if (eqIdx == -1) continue;
+      var rhs = d.text.substring(eqIdx + 1).trim();
+      if (rhs.endsWith(';')) rhs = rhs.substring(0, rhs.length - 1).trim();
+      if (_looksLikeFunctionType(rhs)) {
+        result[d.name!] = rhs;
+      }
+    }
+    return result;
+  }
+
+  bool _looksLikeFunctionType(String typeText) =>
+      RegExp(r'\bFunction\s*(?:<[^>]*>)?\s*\(').hasMatch(typeText);
+
+  String _dummyClosureForFunctionType(String fnType) {
+    final trimmed = fnType.trim();
+    if (trimmed == 'Function') return 'hsmNoop';
+    final fnMatch = RegExp(
+      r'\bFunction\s*(?:<[^>]*>)?\s*\(',
+    ).firstMatch(trimmed);
+    if (fnMatch == null) return 'hsmNoop';
+
+    final openParen = fnMatch.end - 1;
+    final closeParen = _findMatchingDelimiter(trimmed, openParen, '(', ')');
+    if (closeParen == -1) return 'hsmNoop';
+
+    final returnType = trimmed.substring(0, fnMatch.start).trim();
+    final rawParams = trimmed.substring(openParen + 1, closeParen).trim();
+    final closureParams = _buildClosureParamSignature(rawParams);
+
+    final retBase = returnType.split('<').first.trim();
+    if (returnType.isEmpty || returnType == 'void') {
+      return '($closureParams) {}';
+    }
+    if (returnType.endsWith('?') || returnType == 'dynamic') {
+      return '($closureParams) => null';
+    }
+    if (retBase == 'Future' || retBase == 'FutureOr') {
+      final innerMatch = RegExp(r'<(.+)>$').firstMatch(returnType);
+      final inner = innerMatch?.group(1)?.trim() ?? 'void';
+      if (inner == 'void') return '($closureParams) async {}';
+      return '($closureParams) async => ${_defaultValueForType(inner)}';
+    }
+    return '($closureParams) => ${_defaultValueForType(returnType)}';
+  }
+
+  String _buildClosureParamSignature(String rawParams) {
+    if (rawParams.isEmpty) return '';
+    final out = <String>[];
+    var posIdx = 0;
+
+    String formatOne(String rawPart, {required bool isNamed}) {
+      var part = rawPart.trim();
+      if (part.isEmpty) return '';
+      var prefix = '';
+      if (part.startsWith('required ')) {
+        prefix = 'required ';
+        part = part.substring('required '.length).trim();
+      }
+      final tokens = _tokenizeDart(part);
+      if (tokens.isEmpty) return '';
+      if (isNamed) {
+        // Named parameter in a function type always includes its name (e.g.
+        // `required int epoch` or `String? reason`).
+        return '$prefix$part';
+      }
+      // Positional parameter may be `Type name` or just `Type`.
+      final last = tokens.last;
+      final hasParamName =
+          tokens.length >= 2 &&
+          last.depth == 0 &&
+          _validDartIdent.hasMatch(last.text) &&
+          !_dartKeywords.contains(last.text) &&
+          !_looksLikeTypeName(last.text) &&
+          !_builtInTypes.contains(last.text);
+      if (hasParamName) return '$prefix$part';
+      final syntheticName = '_p${posIdx++}';
+      return '$prefix$part $syntheticName';
+    }
+
+    for (final part in _splitTopLevelCommas(rawParams)) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        final inner = trimmed.substring(1, trimmed.length - 1);
+        final items = [
+          for (final p in _splitTopLevelCommas(inner))
+            if (p.trim().isNotEmpty) formatOne(p, isNamed: false),
+        ];
+        if (items.isNotEmpty) out.add('[${items.join(', ')}]');
+      } else if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        final inner = trimmed.substring(1, trimmed.length - 1);
+        final items = [
+          for (final p in _splitTopLevelCommas(inner))
+            if (p.trim().isNotEmpty) formatOne(p, isNamed: true),
+        ];
+        if (items.isNotEmpty) out.add('{${items.join(', ')}}');
+      } else {
+        out.add(formatOne(trimmed, isNamed: false));
+      }
+    }
+    return out.join(', ');
+  }
+
+  String _toLowerCamelCase(String input) {
+    if (input.isEmpty) return input;
+    var i = 0;
+    while (i < input.length &&
+        input.codeUnitAt(i) >= 65 &&
+        input.codeUnitAt(i) <= 90) {
+      i++;
+    }
+    if (i == 0) return input;
+    if (i == 1 || i == input.length) {
+      return input.substring(0, i).toLowerCase() + input.substring(i);
+    }
+    // Preserve acronym boundary: `HTTPClient` -> `httpClient`.
+    return input.substring(0, i - 1).toLowerCase() + input.substring(i - 1);
   }
 }
 
@@ -2843,6 +3804,33 @@ final class _CtorCallShape {
     required this.maxPositional,
     required this.namedParams,
   });
+}
+
+final class _MissingBuilderSpec {
+  final String name;
+  final String stateId;
+  final bool isCall;
+  final String declaration;
+
+  const _MissingBuilderSpec({
+    required this.name,
+    required this.stateId,
+    required this.isCall,
+    required this.declaration,
+  });
+}
+
+final class _NullableUse {
+  final Set<String> boundVars = <String>{};
+}
+
+final class _BoolFlagPolarity {
+  bool hasPositive = false;
+  bool hasNegative = false;
+
+  /// Defaults to `true` whenever a flag appears positively, or `false` if it
+  /// only appears negated (`!flag`) so optional blueprint branches evaluate.
+  bool get defaultValue => hasPositive || !hasNegative;
 }
 
 final class _DartTok {
@@ -3222,6 +4210,7 @@ const _builtInTypes = {
   'TransitionKind',
   'HistoryType',
   'CancellationToken',
+  'HsmStubValue',
 };
 
 const _dartKeywords = {

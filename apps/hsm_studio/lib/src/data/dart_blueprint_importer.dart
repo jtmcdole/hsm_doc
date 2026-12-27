@@ -64,7 +64,16 @@ final class DartBlueprintImportResult {
   /// Compiler or runtime diagnostics formatted for display in the Import modal.
   final List<String> diagnostics;
 
-  /// Synthesized stub code emitted during Pass 2 (empty if Pass 1 succeeded).
+  /// Non-blocking warnings surfaced after a successful import (for example,
+  /// when placeholder composite states were synthesized for missing builder
+  /// methods).
+  final List<String> warnings;
+
+  /// Names of missing state builder helpers for which placeholder states were
+  /// synthesized during preprocessing.
+  final List<String> missingBuilders;
+
+  /// Synthesized stub code emitted during Pass 1/2 (empty when none needed).
   final String? synthesizedStubs;
 
   /// Dart SDK version reported by the loaded `worker.wasm` runtime, if known.
@@ -74,6 +83,8 @@ final class DartBlueprintImportResult {
   const DartBlueprintImportResult({
     required this.yaml,
     this.diagnostics = const [],
+    this.warnings = const [],
+    this.missingBuilders = const [],
     this.synthesizedStubs,
     this.dartVersion,
   });

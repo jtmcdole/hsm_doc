@@ -454,5 +454,135 @@ class RelaySessionController extends BaseDisposable with LoggingMixin {
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
+
+    test(
+      'preserves conditional after: timer (case final onAuthTimeout? when _authTimeout > Duration.zero) and collection-if branches in caster-connection via worker.wasm',
+      () async {
+        const fullCasterSnippet = '''
+final blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+  name: 'caster-connection',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      _buildIdleState(),
+      _buildActiveState(),
+      if (_enableDiagnostics) .composite(id: .diagnostics),
+      .terminate(id: .terminated),
+    ],
+  ),
+);
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildIdleState() =>
+    .composite(
+      id: .idle,
+      on: {
+        .start: .to(target: .active, kind: .external),
+      },
+    );
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildActiveState() =>
+    .composite(
+      id: .active,
+      initial: .connecting,
+      children: [
+        _buildConnectingState(),
+        .composite(id: .streaming),
+      ],
+    );
+
+BasicBlueprint<_CasterHsmState, CasterLifecycleEvent> _buildConnectingState() =>
+    .composite(
+      id: .connecting,
+      after: [
+        if (_onAuthTimeout case final onAuthTimeout?
+            when _authTimeout > Duration.zero)
+          .to(
+            duration: _authTimeout,
+            action: () => onAuthTimeout(_connectEpoch),
+          ),
+      ],
+      on: {
+        .authenticated: .to(target: .streaming, kind: .external),
+      },
+    );
+''';
+
+        final result = await importer.importDart(
+          fullCasterSnippet,
+          onProgress: (stage) => debugPrint('[E2E caster full] $stage'),
+        );
+        expect(
+          result.isSuccess,
+          isTrue,
+          reason:
+              'Full caster-connection import failed: ${result.diagnostics}\n'
+              'Stubs: ${result.synthesizedStubs}',
+        );
+        expect(result.warnings, isEmpty);
+        expect(result.missingBuilders, isEmpty);
+
+        final yaml = result.yaml!;
+        expect(yaml, contains('machine: caster-connection'));
+        expect(yaml, contains('after:'));
+        expect(yaml, contains('action: onAuthTimeout'));
+        expect(yaml, contains('diagnostics: {}'));
+        expect(analyzer.analyze(yaml).hasErrors, isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'imports partial caster-connection with placeholder states and missing-helper warnings via worker.wasm',
+      () async {
+        const partialCasterSnippet = '''
+final blueprint = MachineBlueprint<_CasterHsmState, CasterLifecycleEvent>(
+  name: 'caster-connection',
+  root: .composite(
+    id: .root,
+    initial: .idle,
+    children: [
+      _buildIdleState(),
+      _buildActiveState(),
+      _buildDrainingState(),
+      .terminate(id: .terminated),
+    ],
+  ),
+);
+''';
+
+        final result = await importer.importDart(
+          partialCasterSnippet,
+          onProgress: (stage) => debugPrint('[E2E caster partial] $stage'),
+        );
+        expect(
+          result.isSuccess,
+          isTrue,
+          reason:
+              'Partial caster-connection import failed: ${result.diagnostics}\n'
+              'Stubs: ${result.synthesizedStubs}',
+        );
+        expect(result.missingBuilders, [
+          '_buildIdleState',
+          '_buildActiveState',
+          '_buildDrainingState',
+        ]);
+        expect(result.warnings, hasLength(1));
+        expect(
+          result.warnings.single,
+          contains('_buildIdleState, _buildActiveState, _buildDrainingState'),
+        );
+
+        final yaml = result.yaml!;
+        expect(yaml, contains('machine: caster-connection'));
+        expect(yaml, contains('initial: idle'));
+        expect(yaml, contains('idle: {}'));
+        expect(yaml, contains('active: {}'));
+        expect(yaml, contains('draining: {}'));
+        expect(yaml, contains('terminated:\n    type: terminate'));
+        expect(analyzer.analyze(yaml).hasErrors, isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 }

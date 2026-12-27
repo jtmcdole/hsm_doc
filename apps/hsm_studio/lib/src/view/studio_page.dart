@@ -130,8 +130,43 @@ final class _StudioPageState extends State<StudioPage>
       ImportDartDialog.show(context, viewModel: widget.viewModel).then((
         imported,
       ) {
-        if (imported && mounted) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _fitScene());
+        if (!imported || !mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _fitScene());
+        final warnings = widget.viewModel.importWarnings;
+        if (warnings.isNotEmpty) {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          messenger?.hideCurrentSnackBar();
+          messenger?.showSnackBar(
+            SnackBar(
+              key: const Key('hsm_import_warning_snackbar'),
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: const Color(0xFF2B2416),
+              duration: const Duration(seconds: 7),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: const BorderSide(color: Color(0xFF7D622D)),
+              ),
+              content: Row(
+                children: [
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: Color(0xFFE5C07B),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      warnings.join(' '),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFF3DDA8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
         }
       }),
     );
@@ -238,6 +273,7 @@ final class _StudioPageState extends State<StudioPage>
             onExportDart: _openExportDart,
             onAbout: _openAbout,
           ),
+          _ImportWarningBanner(viewModel: widget.viewModel),
           Expanded(
             child: ListenableBuilder(
               listenable: widget.viewModel,
@@ -269,6 +305,7 @@ final class _StudioPageState extends State<StudioPage>
                   onDirectionChanged: _applyDirectionViewport,
                   onOverflowAction: _handleMobileOverflow,
                 ),
+                _ImportWarningBanner(viewModel: widget.viewModel),
                 Expanded(
                   child: SceneCanvasView(
                     viewModel: widget.viewModel,
@@ -1134,6 +1171,62 @@ final class _ToolbarButton extends StatelessWidget {
       ),
     );
     return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
+}
+
+final class _ImportWarningBanner extends StatelessWidget {
+  final StudioViewModel viewModel;
+
+  const _ImportWarningBanner({required this.viewModel});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        final warnings = viewModel.importWarnings;
+        if (warnings.isEmpty) return const SizedBox.shrink();
+        return Container(
+          key: const Key('hsm_import_warning_banner'),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: const BoxDecoration(
+            color: Color(0xFF2B2416),
+            border: Border(bottom: BorderSide(color: Color(0xFF5C4720))),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 16,
+                color: Color(0xFFE5C07B),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  warnings.join(' '),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    color: Color(0xFFF3DDA8),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                key: const Key('hsm_import_warning_dismiss'),
+                onTap: viewModel.dismissImportWarnings,
+                borderRadius: BorderRadius.circular(4),
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 15, color: Color(0xFFE5C07B)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 

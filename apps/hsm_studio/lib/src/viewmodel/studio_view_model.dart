@@ -96,6 +96,7 @@ final class StudioViewModel extends ChangeNotifier {
   bool _showGrid = true;
   bool _diagnosticsExpanded = false;
   String? _statusMessage;
+  List<String> _importWarnings = const [];
   Timer? _draftTimer;
 
   /// Creates a [StudioViewModel] initialized to the first preset in [samples].
@@ -232,6 +233,17 @@ final class StudioViewModel extends ChangeNotifier {
 
   /// Short transient feedback message shown in the status bar.
   String? get statusMessage => _statusMessage;
+
+  /// Non-blocking warnings produced by the most recent Dart blueprint import
+  /// (for example, placeholder states synthesized for missing helper methods).
+  List<String> get importWarnings => _importWarnings;
+
+  /// Dismisses any active non-blocking Dart import warnings.
+  void dismissImportWarnings() {
+    if (_importWarnings.isEmpty) return;
+    _importWarnings = const [];
+    notifyListeners();
+  }
 
   /// Hydrates initial content from `#code=` share hash -> `localStorage` draft
   /// -> default preset (`DeploymentWorkflow`).
@@ -534,10 +546,14 @@ final class StudioViewModel extends ChangeNotifier {
       final stubNote = result.synthesizedStubs != null
           ? ' (with synthesized stubs)'
           : '';
+      final status = result.warnings.isNotEmpty
+          ? result.warnings.first
+          : 'Imported Dart blueprint$stubNote';
       _loadProgrammaticSource(
         yaml,
         presetId: _matchPresetId(yaml),
-        status: 'Imported Dart blueprint$stubNote',
+        status: status,
+        importWarnings: result.warnings,
       );
       _storage.writeDraft(_yamlSource);
     }
@@ -557,6 +573,7 @@ final class StudioViewModel extends ChangeNotifier {
     String yaml, {
     required String presetId,
     required String status,
+    List<String> importWarnings = const [],
   }) {
     _activePresetId = presetId;
     _yamlSource = yaml;
@@ -567,6 +584,7 @@ final class StudioViewModel extends ChangeNotifier {
     _pinnedSourceKey = null;
     _caretSourceKey = null;
     _statusMessage = status;
+    _importWarnings = List.unmodifiable(importWarnings);
     _rebuildFromYaml();
     notifyListeners();
   }
